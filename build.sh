@@ -32,7 +32,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 # Which commit this build came from (with "-dirty" for local builds of uncommitted changes).
-SOURCE_COMMIT="$(git rev-parse HEAD)$([ -n "$(git status --porcelain)" ] && echo -dirty)"
+SOURCE_COMMIT="$(git rev-parse HEAD)"
+if [ -n "$(git status --porcelain)" ]; then SOURCE_COMMIT="$SOURCE_COMMIT-dirty"; fi
 /usr/libexec/PlistBuddy -c "Add :PTSourceCommit string $SOURCE_COMMIT" "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_icons.swift
 # The relay Worker the app deploys into the owner's Cloudflare account.
