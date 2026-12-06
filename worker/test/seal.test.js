@@ -1,0 +1,34 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { base64ToBytes, bytesToBase64, sealForRecipient } from "../src/seal.js";
+
+const INFO = new TextEncoder().encode("personal-tools email-otp v1");
+
+// Mirrors what the Mac does with CryptoKit, so a format change on either side fails here first.
+async function openAsRecipient(envelope, recipientKeys) {
+  const ephemeralPublicKey = base64ToBytes(envelope.epk);
+  const recipientPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw", recipientKeys.publicKey));
+  const ephemeral = await crypto.subtle.importKey("raw", ephemeralPublicKey, { name: "X25519" }, false, []);
+  const shared = await crypto.subtle.deriveBits({ name: "X25519", public: ephemeral }, recipientKeys.privateKey, 256);
+  const hkdfKey = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  const salt = new Uint8Array([...ephemeralPublicKey, ...recipientPublicKey]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt, info: INFO }, hkdfKey, { name: "AES-GCM", length: 256 }, false, ["decrypt"],
+  );
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64ToBytes(envelope.nonce), additionalData: INFO }, key, base64ToBytes(envelope.ct),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+test("sealed payload opens with the recipient key only", async () => {
+  const recipient = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const publicKey = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("raw", recipient.publicKey)));
+  const payload = { sender: "Dicoding", subject: "Kode", code: "482913", receivedAt: 1 };
+  const envelope = await sealForRecipient(payload, publicKey);
+  assert.deepEqual(await openAsRecipient(envelope, recipient), payload);
+  assert.doesNotMatch(JSON.stringify(envelope), /482913|Dicoding/);
+
+  const stranger = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  await assert.rejects(openAsRecipient(envelope, stranger));
+});

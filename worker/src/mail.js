@@ -1,0 +1,152 @@
+// Minimal RFC 5322 / MIME reader: just enough to get the sender, the subject and readable text
+// out of an OTP email. The raw message is handled as a latin1 string (one char per byte) so
+// every part can be re-decoded with its own transfer encoding and charset.
+
+const MAX_PART_DEPTH = 4;
+const LATIN1_CHUNK = 8192;
+
+export function bytesToLatin1(bytes) {
+  let text = "";
+  for (let start = 0; start < bytes.length; start += LATIN1_CHUNK) {
+    text += String.fromCharCode(...bytes.subarray(start, start + LATIN1_CHUNK));
+  }
+  return text;
+}
+
+// Plain-text parts are read first; HTML is only converted when asked for, because turning a big
+// HTML email into text is the most CPU this Worker spends (the Free plan allows 10 ms per email).
+export function parseMail(raw) {
+  const { headers, body } = splitMessage(raw);
+  const parts = { plain: [], html: [] };
+  collectTextParts(headers, body, { depth: 0, parts });
+  return {
+    from: decodeHeaderWords(headers.get("from") ?? ""),
+    subject: decodeHeaderWords(headers.get("subject") ?? ""),
+    plainText: parts.plain.join("\n"),
+    htmlText: () => parts.html.map(htmlToText).join("\n"),
+    htmlSource: parts.html.join("\n"),
+  };
+}
+
+export function displaySender(from) {
+  const named = /^\s*"?([^"<]+?)"?\s*</.exec(from);
+  if (named) return named[1].trim();
+  return addressIn(from);
+}
+
+export function addressIn(headerValue) {
+  const bracketed = /<([^>]+)>/.exec(headerValue);
+  return (bracketed ? bracketed[1] : headerValue).trim();
+}
+
+// Gmail forwards with an envelope sender like name+caf_=otp=example.com@gmail.com and ignores dots.
+export function normalizeAddress(address) {
+  const [localPart = "", domain = ""] = address.trim().toLowerCase().split("@");
+  const withoutTag = localPart.split("+")[0];
+  const isGmail = domain === "gmail.com" || domain === "googlemail.com";
+  return `${isGmail ? withoutTag.replaceAll(".", "") : withoutTag}@${domain}`;
+}
+
+function splitMessage(raw) {
+  const separator = /\r?\n\r?\n/.exec(raw);
+  if (!separator) return { headers: parseHeaders(raw), body: "" };
+  return {
+    headers: parseHeaders(raw.slice(0, separator.index)),
+    body: raw.slice(separator.index + separator[0].length),
+  };
+}
+
+function parseHeaders(head) {
+  const headers = new Map();
+  const unfolded = head.replace(/\r?\n[ \t]+/g, " ");
+  for (const line of unfolded.split(/\r?\n/)) {
+    const colon = line.indexOf(":");
+    const name = line.slice(0, colon).trim().toLowerCase();
+    if (colon > 0 && !headers.has(name)) headers.set(name, line.slice(colon + 1).trim());
+  }
+  return headers;
+}
+
+function collectTextParts(headers, body, { depth, parts }) {
+  const contentType = headers.get("content-type") ?? "text/plain";
+  if (/^multipart\//i.test(contentType)) return collectMultipart(contentType, body, { depth, parts });
+  if (!/^text\/(plain|html)/i.test(contentType)) return;
+  const decoded = decodeBody(body, headers.get("content-transfer-encoding") ?? "", charsetOf(contentType));
+  (/^text\/html/i.test(contentType) ? parts.html : parts.plain).push(decoded);
+}
+
+function collectMultipart(contentType, body, { depth, parts }) {
+  const boundary = /boundary="?([^";]+)"?/i.exec(contentType)?.[1];
+  if (!boundary || depth >= MAX_PART_DEPTH) return;
+  body
+    .split(`--${boundary}`)
+    .slice(1)
+    .filter((part) => !part.startsWith("--"))
+    .map((part) => splitMessage(part.replace(/^\r?\n/, "")))
+    .forEach((part) => collectTextParts(part.headers, part.body, { depth: depth + 1, parts }));
+}
+
+function charsetOf(contentType) {
+  return /charset="?([^";\s]+)"?/i.exec(contentType)?.[1] ?? "utf-8";
+}
+
+function decodeBody(body, transferEncoding, charset) {
+  if (/base64/i.test(transferEncoding)) return decodeCharset(base64Bytes(body), charset);
+  if (/quoted-printable/i.test(transferEncoding)) return decodeCharset(quotedPrintableBytes(body), charset);
+  return decodeCharset(latin1Bytes(body), charset);
+}
+
+function decodeHeaderWords(value) {
+  const joined = value.replace(/\?=\s+=\?/g, "?==?");
+  const plain = decodeCharset(latin1Bytes(joined), "utf-8");
+  return plain.replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_, charset, encoding, text) => {
+    const bytes = /b/i.test(encoding) ? base64Bytes(text) : quotedPrintableBytes(text.replace(/_/g, " "));
+    return decodeCharset(bytes, charset);
+  });
+}
+
+function htmlToText(html) {
+  return html
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|td|th|h\d|li|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#(\d+);/g, (_, number) => String.fromCodePoint(Number(number)))
+    .replace(/[ \t]+/g, " ");
+}
+
+function latin1Bytes(text) {
+  return Uint8Array.from(text, (character) => character.charCodeAt(0) & 0xff);
+}
+
+function base64Bytes(text) {
+  try {
+    return latin1Bytes(atob(text.replace(/[^A-Za-z0-9+/=]/g, "")));
+  } catch {
+    return new Uint8Array(); // a damaged part simply contributes no text
+  }
+}
+
+function quotedPrintableBytes(text) {
+  const joined = text.replace(/=\r?\n/g, "");
+  const bytes = [];
+  for (let index = 0; index < joined.length; index += 1) {
+    const hex = joined[index] === "=" ? joined.slice(index + 1, index + 3) : "";
+    const isEscape = /^[0-9A-Fa-f]{2}$/.test(hex);
+    bytes.push(isEscape ? parseInt(hex, 16) : joined.charCodeAt(index) & 0xff);
+    index += isEscape ? 2 : 0;
+  }
+  return Uint8Array.from(bytes);
+}
+
+function decodeCharset(bytes, charset) {
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes); // unknown charset label: best effort
+  }
+}

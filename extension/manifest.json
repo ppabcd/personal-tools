@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Personal Tools 2FA",
+  "version": "0.1.0",
+  "description": "Copies the 2FA code for the site you're on from the Personal Tools Mac app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5TtVqhhFWy6ikU2QDcPpZxGo3IduUE9K+e7U7KniuQTAVFlxmSCoq65xHHfGhc5JX28aGVTcni7xvZ/Qs47EIXtUXnKnqRiGtqumZ0B8bicJVhW1+5pvchC0rNe6Gyfb7zrsX9+TUIqBVPlV2hxij7H4FUs61BplwZ2d1hCL+2dwcKG99DKq2PGfuySq2AWw8JGUQUbhj+p5LjsGztKMH9SYpsvTIj1vMfkmVDNvTc/1uhbDZ4N8RrJRw3HpWbqn5YjJjrx2LHBIJNuSRzPoPJc5thXUAzdkxIR6/T9cM49tbpfLJxIAfmmAlcz3vMDFXgTG24wewzFm8d1ZHRQTCwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "nativeMessaging"],
+  "action": {
+    "default_title": "Copy 2FA code",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+2", "mac": "Command+Shift+2" },
+      "description": "Copy the 2FA code for this site"
+    }
+  }
+}

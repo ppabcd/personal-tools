@@ -1,0 +1,96 @@
+:root {
+  color-scheme: light dark;
+  --accent: #0a84ff;
+  --muted: color-mix(in srgb, currentColor 55%, transparent);
+  --hover: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+body {
+  width: 300px;
+  margin: 0;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+header {
+  padding: 10px 12px 6px;
+  font-weight: 600;
+}
+
+main {
+  padding: 0 8px 10px;
+}
+
+#status {
+  margin: 4px 4px 8px;
+  color: var(--muted);
+}
+
+#status.success {
+  color: #30a14e;
+  font-weight: 600;
+}
+
+#status.failure {
+  color: #d1242f;
+}
+
+#search {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--hover);
+  border-radius: 6px;
+  font: inherit;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+li button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+li button:hover,
+li button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.issuer {
+  font-weight: 600;
+}
+
+.name,
+.shortcut {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#remember-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+[hidden] {
+  display: none !important;
+}

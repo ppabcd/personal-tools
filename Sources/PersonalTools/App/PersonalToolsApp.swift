@@ -1,0 +1,75 @@
+import AppKit
+import SwiftUI
+
+@main
+enum PersonalToolsApp {
+    @MainActor
+    static func main() {
+        if NativeMessagingHost.isRequested(by: CommandLine.arguments) {
+            NativeMessagingHost.relayUntilBrowserCloses()
+        }
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.delegate = delegate
+        // Info.plist sets LSUIElement too; repeated so `swift run` also stays out of the Dock.
+        application.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var popoverController: PopoverController?
+    private var openShortcut: GlobalHotKey?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        StandardEditMenu.install()
+        let popoverController = PopoverController()
+        let appLock = AppLock(authenticator: DeviceOwnerAuthenticator())
+        let backupService = BackupService(secrets: KeychainBackupSecrets(), makeStorage: { R2Client(credentials: $0) })
+        let vault = BackingUpAccountVault(wrapped: KeychainAccountVault(), onSaved: backupService.scheduleBackup(of:))
+        // Runs while the popover is closed and the app is locked: codes have to arrive as notifications.
+        let emailCodeFeed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: CodeNotifier())
+        emailCodeFeed.start()
+        let accountStore = AccountStore(vault: vault)
+        let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
+        browserIntegration.resumeIfEnabled()
+        let cloudflareSetup = CloudflareSetupSession(feed: emailCodeFeed, backup: backupService, store: accountStore)
+        popoverController.showContent(
+            RootView()
+                .environmentObject(popoverController)
+                .environmentObject(appLock)
+                .environmentObject(accountStore)
+                .environmentObject(backupService)
+                .environmentObject(emailCodeFeed)
+                .environmentObject(cloudflareSetup)
+                .environmentObject(browserIntegration)
+        )
+        registerOpenShortcut(toggling: popoverController)
+        self.popoverController = popoverController
+    }
+
+    /// Copies through the same concealed, self-clearing clipboard as the popover does.
+    private func browserBridge(vault: AccountVault, appLock: AppLock, popover: PopoverController) -> BrowserBridge {
+        BrowserBridge(
+            vault: vault,
+            ensureUnlocked: {
+                appLock.relockIfIdle()
+                await appLock.unlock()
+                return !appLock.isLocked
+            },
+            copyCode: { code in
+                SensitiveClipboard.copy(code)
+                popover.showCopiedConfirmation()
+            }
+        )
+    }
+
+    private func registerOpenShortcut(toggling popoverController: PopoverController) {
+        do {
+            openShortcut = try GlobalHotKey(shortcut: .openPopover) { popoverController.toggle() }
+        } catch {
+            NSLog("Global shortcut unavailable, use the menu bar icon instead: \(error.localizedDescription)")
+        }
+    }
+}

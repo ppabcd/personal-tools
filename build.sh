@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Build Personal Tools.app
+#   ./build.sh           -> checks, then dist/PersonalTools.app
+#   ./build.sh install   -> also copy to ~/Applications and launch it
+#   ./build.sh dmg       -> also make dist/PersonalTools-<version>.dmg (drag to Applications)
+#   ./build.sh signing ["Your Name"] -> detect your certificates, write signing.local, stop
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [ "${1:-}" = "signing" ]; then
+  exec tools/configure_signing.sh "${2:-}"
+fi
+
+python3 tools/strict_check_swift.py
+(cd worker && node --test test/)
+swift test
+swift build -c release
+
+APP="dist/PersonalTools.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp .build/release/PersonalTools "$APP/Contents/MacOS/"
+cp Resources/Info.plist "$APP/Contents/"
+# The relay Worker the app deploys into the owner's Cloudflare account.
+mkdir -p "$APP/Contents/Resources/worker"
+cp worker/src/*.js "$APP/Contents/Resources/worker/"
+# The Chrome extension the app installs for the owner (Settings → Browser Extension).
+cp -R extension "$APP/Contents/Resources/extension"
+# Signing identity comes from signing.local (git-ignored; see signing.local.example) or the environment:
+#   SIGNING_TEAM_ID        Developer ID team, used for builds others can run and for notarization
+#   DEVELOPMENT_IDENTITY   e.g. "Apple Development: Your Name", for local builds
+# Without either, the app is signed ad-hoc. A stable identity keeps the Keychain trusting the app
+# across rebuilds. Hardened runtime either way: no code injection, no unsigned libraries.
+[ -f signing.local ] && . ./signing.local
+ENTITLEMENTS="Resources/PersonalTools.entitlements"
+IDENTITIES=$(security find-identity -v -p codesigning)
+DEVELOPER_ID_HASH=""
+DEVELOPMENT_HASH=""
+if [ -n "${SIGNING_TEAM_ID:-}" ]; then
+  DEVELOPER_ID_HASH=$(echo "$IDENTITIES" | awk -v team="($SIGNING_TEAM_ID)" 'index($0, "Developer ID Application:") && index($0, team) {print $2; exit}')
+fi
+if [ -n "${DEVELOPMENT_IDENTITY:-}" ]; then
+  DEVELOPMENT_HASH=$(echo "$IDENTITIES" | awk -v name="$DEVELOPMENT_IDENTITY" 'index($0, name) {print $2; exit}')
+fi
+if [ -n "$DEVELOPER_ID_HASH" ]; then
+  SIGNING_HASH="$DEVELOPER_ID_HASH"
+  echo "Signing with Developer ID ($SIGNING_TEAM_ID)"
+  codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGNING_HASH" "$APP"
+elif [ -n "$DEVELOPMENT_HASH" ]; then
+  SIGNING_HASH="$DEVELOPMENT_HASH"
+  echo "Signing as $DEVELOPMENT_IDENTITY (this Mac only; not notarizable)"
+  codesign --force --options runtime --timestamp=none --entitlements "$ENTITLEMENTS" --sign "$SIGNING_HASH" "$APP"
+else
+  SIGNING_HASH=""
+  echo "note: no signing identity configured (see signing.local.example), signing ad-hoc"
+  codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign - "$APP"
+fi
+codesign --verify --strict "$APP"
+echo "Built $APP"
+
+if [ "${1:-}" = "install" ]; then
+  pkill -x PersonalTools 2>/dev/null || true
+  mkdir -p "$HOME/Applications"
+  rm -rf "$HOME/Applications/PersonalTools.app"
+  cp -R "$APP" "$HOME/Applications/"
+  open "$HOME/Applications/PersonalTools.app"
+  echo "Installed to ~/Applications/PersonalTools.app"
+fi
+
+if [ "${1:-}" = "dmg" ]; then
+  VERSION=$(defaults read "$PWD/Resources/Info.plist" CFBundleShortVersionString)
+  DMG="dist/PersonalTools-$VERSION.dmg"
+  STAGING="dist/dmg-staging"
+  rm -rf "$STAGING" "$DMG"
+  mkdir -p "$STAGING"
+  cp -R "$APP" "$STAGING/"
+  ln -s /Applications "$STAGING/Applications"
+  hdiutil create -volname "Personal Tools $VERSION" -srcfolder "$STAGING" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+  rm -rf "$STAGING"
+  if [ -n "$DEVELOPER_ID_HASH" ]; then
+    codesign --force --timestamp --sign "$DEVELOPER_ID_HASH" "$DMG"
+    # Credentials live in the Keychain: xcrun notarytool store-credentials "$NOTARY_PROFILE" ...
+    NOTARY_PROFILE="${NOTARY_PROFILE:-personal-tools}"
+    if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+      echo "Notarizing (usually a few minutes)…"
+      xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+      xcrun stapler staple "$DMG"
+      spctl -a -t open --context context:primary-signature -vv "$DMG"
+    else
+      echo "warning: notary profile '$NOTARY_PROFILE' not found, DMG is signed but not notarized"
+    fi
+  elif [ -n "$SIGNING_HASH" ]; then
+    codesign --force --timestamp=none --sign "$SIGNING_HASH" "$DMG"
+    echo "warning: no Developer ID certificate: other Macs will need Privacy & Security → Open Anyway"
+  fi
+  hdiutil verify "$DMG" >/dev/null
+  echo "Built $DMG ($(du -h "$DMG" | cut -f1))"
+fi

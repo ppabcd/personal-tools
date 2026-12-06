@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span id="site"></span>
+  </header>
+  <main>
+    <p id="status" role="status">Asking Personal Tools…</p>
+    <input id="search" type="search" placeholder="Search accounts" hidden>
+    <ul id="accounts" hidden></ul>
+    <label id="remember-row" hidden>
+      <input id="remember" type="checkbox" checked>
+      Use this account for <span id="remember-site"></span> next time
+    </label>
+  </main>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

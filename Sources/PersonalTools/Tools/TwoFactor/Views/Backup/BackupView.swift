@@ -1,0 +1,159 @@
+import SwiftUI
+
+struct BackupView: View {
+    private enum Mode {
+        case overview
+        case setUp
+        case restore
+        case verifyRecoveryKey
+        case recoveryKey(BackupKey)
+    }
+
+    private enum Feedback {
+        case success(String)
+        case failure(String)
+    }
+
+    let onClose: () -> Void
+
+    @EnvironmentObject private var backup: BackupService
+    @EnvironmentObject private var store: AccountStore
+    @EnvironmentObject private var appLock: AppLock
+    @EnvironmentObject private var popoverController: PopoverController
+    @EnvironmentObject private var cloudflareSetup: CloudflareSetupSession
+    @State private var mode = Mode.overview
+    @State private var isWorking = false
+    @State private var feedback: Feedback?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            content
+            feedbackLine
+        }
+        .padding(12)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("R2 Backup").font(.headline)
+            if isWorking {
+                ProgressView().controlSize(.small)
+            }
+            Spacer()
+            Button(isShowingOverview ? "Close" : "Back", action: goBack)
+                .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .overview where backup.isConfigured:
+            BackupStatusPanel(status: backup.status, lastBackupAt: backup.lastBackupAt, actions: statusActions)
+        case .overview:
+            BackupIntroPanel(
+                onSetUp: { cloudflareSetup.begin(.init(backup: true)) },
+                onSetUpManually: { mode = .setUp },
+                onRestore: { mode = .restore }
+            )
+        case .setUp:
+            SetUpBackupForm(isWorking: isWorking, onSubmit: setUp(with:))
+        case .restore:
+            RestoreBackupForm(isWorking: isWorking, onSubmit: restoreOntoThisMac(from:))
+        case .verifyRecoveryKey:
+            VerifyRecoveryKeyForm(isWorking: isWorking, onSubmit: verifyRecoveryKey(typed:))
+        case .recoveryKey(let key):
+            RecoveryKeyView(key: key, onDone: { mode = .overview })
+        }
+    }
+
+    @ViewBuilder
+    private var feedbackLine: some View {
+        switch feedback {
+        case .success(let message): Text(message).font(.caption).foregroundStyle(.green)
+        case .failure(let message): ErrorBanner(message: message)
+        case nil: EmptyView()
+        }
+    }
+
+    private var isShowingOverview: Bool {
+        guard case .overview = mode else { return false }
+        return true
+    }
+
+    private var statusActions: BackupStatusPanel.Actions {
+        BackupStatusPanel.Actions(
+            backUpNow: { Task { await backup.backUpNow(store.accounts) } },
+            restoreLatest: restoreLatest,
+            verifyRecoveryKey: { feedback = nil; mode = .verifyRecoveryKey },
+            showRecoveryKey: showRecoveryKey,
+            disconnect: { attempt { try backup.disconnect() } }
+        )
+    }
+
+    private func goBack() {
+        guard !isShowingOverview else { return onClose() }
+        feedback = nil
+        mode = .overview
+    }
+
+    private func setUp(with credentials: R2Credentials) {
+        attempt {
+            let key = try await backup.setUp(with: try credentials.validated(), accounts: store.accounts)
+            mode = .recoveryKey(key)
+        }
+    }
+
+    private func restoreOntoThisMac(from form: RestoreBackupForm.Submission) {
+        attempt {
+            let target = BackupTarget(
+                credentials: try form.credentials.validated(),
+                key: try BackupKey(recoveryText: form.recoveryText)
+            )
+            report(try store.add(try await backup.restoreLatest(from: target)))
+            mode = .overview
+        }
+    }
+
+    private func verifyRecoveryKey(typed recoveryText: String) {
+        attempt {
+            let accountCount = try await backup.verifyRecoveryKey(try BackupKey(recoveryText: recoveryText))
+            feedback = .success("✓ Your recovery key works: it opened the latest backup (\(accountCount) account(s)).")
+            mode = .overview
+        }
+    }
+
+    private func restoreLatest() {
+        attempt { report(try store.add(try await backup.restoreLatest())) }
+    }
+
+    /// The recovery key opens every backup, so seeing it asks for the owner again.
+    private func showRecoveryKey() {
+        attempt {
+            let isOwner = await popoverController.keepOpen(whileAwaiting: {
+                await appLock.confirmOwner(reason: "show your backup recovery key")
+            })
+            guard isOwner else { return }
+            mode = .recoveryKey(try backup.recoveryKey())
+        }
+    }
+
+    private func report(_ outcome: ImportOutcome) {
+        let skipped = outcome.duplicateCount > 0 ? ", \(outcome.duplicateCount) already here" : ""
+        feedback = .success("Restored \(outcome.addedCount) account(s)\(skipped).")
+    }
+
+    private func attempt(_ work: @escaping () async throws -> Void) {
+        isWorking = true
+        feedback = nil
+        Task {
+            do {
+                try await work()
+            } catch {
+                feedback = .failure(error.localizedDescription)
+            }
+            isWorking = false
+        }
+    }
+}

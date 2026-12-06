@@ -1,0 +1,101 @@
+# Personal Tools
+
+A native macOS menu bar app for the small things you reach for all day: 2FA codes, OTPs from
+email, and quick developer conversions. Swift, no third-party dependencies, about 1 MB.
+
+- **2FA (TOTP)**: import from Google Authenticator, a QR code (camera, screenshot or file) or a link.
+- **Email codes**: OTP emails forwarded from Gmail reach the Mac in seconds, as a notification you click to copy.
+- **Browser extension**: on any site, one click (or ⌘⇧2) copies that site's 2FA code.
+- **Encrypted backup**: zero-knowledge backups of your 2FA accounts to your own Cloudflare R2 bucket.
+- **Dev toolbox**: JWT, JSON, Base64, URL, timestamps, hashes, UUIDs and ULIDs, all offline.
+
+Everything that touches the cloud runs in **your own Cloudflare account**. There is no shared server.
+
+## Install
+
+Download the DMG from Releases, open it and drag **PersonalTools** to **Applications**.
+Open it from Applications, then press **⌥⌘2** (or click the menu bar icon).
+
+Builds that aren't notarized need a one-time **System Settings → Privacy & Security → Open Anyway**.
+
+## Use
+
+- **⌥⌘2** anywhere → Touch ID → type to search → **↩** copies the code and returns to the previous app.
+- **⌘1–⌘9** copy the nth account, **↑↓** select, **⌘N** add, right-click a row for more.
+- Copied codes are hidden from clipboard managers, stay on this Mac (no Universal Clipboard) and are
+  cleared after 30 seconds.
+
+### Email codes
+
+Settings in the **Email** tab → **Set Up Email Codes…**. You need a domain on Cloudflare with Email
+Routing turned on, and a short-lived Cloudflare API token (the app shows exactly which permissions,
+and can copy a prompt for a browser AI agent to create it). The app then:
+
+1. deploys a small Email Worker and Durable Object into your account,
+2. routes an address such as `otp@your-domain` to it,
+3. gives you a Gmail filter file to import, so only OTP-looking mail is forwarded.
+
+The Worker extracts the code, encrypts it to this Mac's public key (X25519 + AES-256-GCM) and pushes it
+over a WebSocket. The email itself is never stored, and codes expire after 10 minutes. Only senders you
+list (changeable any time in the app) are accepted.
+
+### Browser extension
+
+**Settings → Browser Extension…**, turn it on, then load the folder it shows into Chrome
+(`chrome://extensions` → Developer mode → Load unpacked). Brave, Edge and Arc work too.
+
+The extension never sees a code or a secret: it asks the app through Chrome native messaging,
+and the app copies the code itself. The app only answers its own signed helper, and the helper
+only answers a validly signed browser.
+
+### R2 backup
+
+**2FA tab → cloud icon → Set Up with Cloudflare…** creates the bucket and a key limited to that one
+bucket. Accounts are encrypted on the Mac with AES-256-GCM before upload; the key never leaves the
+Mac except as the **recovery key** you write down. Restore on a new Mac with the bucket and that key.
+
+## Security model
+
+- Secrets live only in the login Keychain (`WhenUnlockedThisDeviceOnly`) and are in memory only
+  while the popover is open and unlocked.
+- Touch ID or Mac password lock; relocks after 5 idle minutes, on sleep, screen lock and user switch.
+- The popover is excluded from screenshots and screen sharing. Hardened runtime.
+- Cloudflare API tokens are used once during setup and never stored.
+- A failed Keychain read blocks all writes, so a bad read can never wipe stored accounts.
+
+Found a vulnerability? See [SECURITY.md](SECURITY.md).
+
+## Build from source
+
+Requires macOS 14+, Xcode command line tools (Swift 5.10+) and Node 20+ (for the Worker tests).
+
+```sh
+./build.sh signing    # optional: finds your certificates, writes git-ignored signing.local
+./build.sh            # checks + tests + release build -> dist/PersonalTools.app
+./build.sh install    # also installs to ~/Applications and launches it
+./build.sh dmg        # also builds the DMG; notarizes it when a Developer ID and notary profile are set
+```
+
+Signing identities and the Developer ID team are never hard-coded. Without `signing.local` the app is signed ad-hoc, which works but makes the Keychain ask again
+after every rebuild. If you fork the app, also change the bundle ID in `Resources/Info.plist` and
+the Keychain service names, so your build doesn't share data with this one.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Code follows strict rules, checked by `tools/strict_check_swift.py` (run by `build.sh`):
+files ≤300 lines split by behaviour, functions ≤30 lines, nesting ≤2, ≤3 parameters,
+intent-revealing names, English code and comments, comments only for rationale.
+
+Add a tool: a case in `App/Tool.swift` and its code under `Sources/PersonalTools/Tools/<Name>/`.
+
+## License
+
+Personal Tools is licensed under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)).
+You may use, modify and share it, including commercially, as long as any modified version you
+distribute or run as a network service is also released under the AGPL-3.0 with its source.
+
+**Commercial license.** If you want to use Personal Tools, or code from it, in a product without
+releasing your source under the AGPL, a commercial license is available. Contact
+[@ppabcd on GitHub](https://github.com/ppabcd).
+
+Contributions are accepted under the terms in [CONTRIBUTING.md](CONTRIBUTING.md).

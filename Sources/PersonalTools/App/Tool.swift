@@ -1,0 +1,49 @@
+import SwiftUI
+
+/// Every tool in the app. A new tool is a new case plus its view under Tools/.
+enum Tool: String, CaseIterable, Identifiable {
+    case twoFactor
+    case emailCodes
+    case devToolbox
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .twoFactor: "2FA"
+        case .emailCodes: "Email"
+        case .devToolbox: "Dev"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .twoFactor: "key.fill"
+        case .emailCodes: "envelope.fill"
+        case .devToolbox: "hammer.fill"
+        }
+    }
+}
+
+struct ToolPicker: View {
+    @Binding var selection: Tool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Tool.allCases) { tool in
+                Button { selection = tool } label: { tab(for: tool) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func tab(for tool: Tool) -> some View {
+        Label(tool.title, systemImage: tool.symbol)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                selection == tool ? Color.accentColor.opacity(0.18) : .clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+    }
+}

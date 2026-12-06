@@ -1,0 +1,9 @@
+{
+  "name": "personal-tools-otp-relay",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Email Worker that turns forwarded OTP emails into end-to-end encrypted codes for Personal Tools.",
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
