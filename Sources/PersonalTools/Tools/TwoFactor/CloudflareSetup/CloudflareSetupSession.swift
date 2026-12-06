@@ -36,6 +36,7 @@ final class CloudflareSetupSession: ObservableObject {
         choices = CloudflareSetupChoices()
         choices.includesBackup = preselection.backup && !backup.isConfigured
         choices.includesEmailCodes = preselection.emailCodes
+        choices.configuredRelayDomain = feed.relayAddress?.split(separator: "@").last.map(String.init)
         isActive = true
     }
 
@@ -61,9 +62,7 @@ final class CloudflareSetupSession: ObservableObject {
             failure = nil
             let setup = try choices.validated()
             forgetToken()
-            plannedSteps = CloudflareSetupStep.allCases.filter {
-                $0.isBackup ? setup.backupBucket != nil : setup.emailCodes != nil
-            }
+            plannedSteps = CloudflareSetupStep.allCases.filter(setup.includes)
             try await setUpEmailCodes(setup)
             try await setUpBackup(setup)
             if recoveryKey == nil { end() }
@@ -73,12 +72,26 @@ final class CloudflareSetupSession: ObservableObject {
     }
 
     private func setUpEmailCodes(_ setup: ValidatedCloudflareSetup) async throws {
-        guard let request = setup.emailCodes else { return }
-        let provisioner = EmailRelayProvisioner(apiToken: setup.apiToken, modules: try BundledWorker.modules())
-        try feed.adopt(try await provisioner.provision(request) { self.currentStep = $0 })
+        let modules = try BundledWorker.modules()
+        let provisioner = EmailRelayProvisioner(apiToken: setup.apiToken, modules: modules)
+        if setup.updatesEmailCodes {
+            try await updateEmailCodes(with: provisioner)
+        } else if let request = setup.emailCodes {
+            try feed.adopt(try await provisioner.provision(request) { self.currentStep = $0 })
+            _ = await feed.requestNotificationPermission()
+        } else {
+            return
+        }
+        RelayWorkerVersion.recordDeployed(modules)
         // Done: a retry after a later backup failure shouldn't redo it.
         choices.includesEmailCodes = false
-        _ = await feed.requestNotificationPermission()
+    }
+
+    /// The sender list is read back from the relay, so edits made in the app since setup survive.
+    private func updateEmailCodes(with provisioner: EmailRelayProvisioner) async throws {
+        guard let config = try feed.currentConfig() else { throw EmailRelaySetupError.relayNotSetUp }
+        let senders = try await RelaySenders(config: config).current()
+        try await provisioner.update(config, allowedSenders: senders) { self.currentStep = $0 }
     }
 
     private func setUpBackup(_ setup: ValidatedCloudflareSetup) async throws {

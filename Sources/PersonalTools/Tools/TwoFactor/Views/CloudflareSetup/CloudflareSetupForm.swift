@@ -32,13 +32,18 @@ struct CloudflareSetupForm: View {
 
     private var emailCodesSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Email codes", isOn: $choices.includesEmailCodes)
-            if isEmailCodesConfigured {
-                note("Already set up: running it again replaces this Mac's relay key.")
-            }
-            if choices.includesEmailCodes {
+            Toggle(choices.configuredRelayDomain == nil ? "Email codes" : "Email codes: update the relay", isOn: $choices.includesEmailCodes)
+            if choices.updatesEmailCodes {
+                note("Uploads this version's relay Worker. Address, key and allowed senders stay as they are.")
+            } else if choices.includesEmailCodes {
+                if isEmailCodesConfigured { note("Starting over replaces this Mac's relay key.") }
                 note("OTP emails forwarded from Gmail show up here. Needs a domain on Cloudflare.")
                 emailCodesFields
+            }
+            if choices.configuredRelayDomain != nil, choices.includesEmailCodes {
+                Toggle("Start over (new domain, address or senders)", isOn: $choices.startsEmailCodesOver)
+                    .controlSize(.small)
+                    .padding(.leading, 18)
             }
         }
     }
