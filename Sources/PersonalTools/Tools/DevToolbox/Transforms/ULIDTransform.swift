@@ -54,7 +54,8 @@ enum ULIDTransform {
 
     /// 16 bytes = 128 bits, padded to 130 with two leading zero bits, then 5 bits per character.
     private static func base32(_ bytes: [UInt8]) -> String {
-        var bits = [false, false] + bytes.flatMap { byte in (0..<8).map { byte & (0x80 >> $0) != 0 } }
+        let valueBits: [Bool] = bytes.flatMap { byte in (0..<8).map { (shift: Int) -> Bool in byte & (0x80 >> shift) != 0 } }
+        var bits: [Bool] = [false, false] + valueBits
         var characters: [Character] = []
         while !bits.isEmpty {
             var index = 0
