@@ -59,7 +59,8 @@ enum ULIDTransform {
         while !bits.isEmpty {
             let chunk = bits.prefix(5)
             bits.removeFirst(chunk.count)
-            characters.append(alphabet[chunk.reduce(0) { $0 << 1 | ($1 ? 1 : 0) }])
+            let index = chunk.reduce(0) { (value: Int, isSet: Bool) in value << 1 | (isSet ? 1 : 0) }
+            characters.append(alphabet[index])
         }
         return String(characters)
     }
