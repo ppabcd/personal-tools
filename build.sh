@@ -4,6 +4,7 @@
 #   ./build.sh install   -> also copy to ~/Applications and launch it
 #   ./build.sh dmg       -> also make dist/PersonalTools-<version>.dmg (drag to Applications)
 #   ./build.sh signing ["Your Name"] -> detect your certificates, write signing.local, stop
+#   ADHOC_SIGNING=1 ./build.sh dmg   -> public release build, signed without a personal identity
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -14,12 +15,15 @@ fi
 python3 tools/strict_check_swift.py
 (cd worker && node --test "test/*.test.js")
 swift test
-swift build -c release
+# Universal: runs natively on Apple silicon and Intel Macs.
+UNIVERSAL=(-c release --arch arm64 --arch x86_64)
+swift build "${UNIVERSAL[@]}"
+BINARY="$(swift build "${UNIVERSAL[@]}" --show-bin-path)/PersonalTools"
 
 APP="dist/PersonalTools.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/PersonalTools "$APP/Contents/MacOS/"
+cp "$BINARY" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_icons.swift
 # The relay Worker the app deploys into the owner's Cloudflare account.
@@ -32,7 +36,12 @@ cp -R extension "$APP/Contents/Resources/extension"
 #   DEVELOPMENT_IDENTITY   e.g. "Apple Development: Your Name", for local builds
 # Without either, the app is signed ad-hoc. A stable identity keeps the Keychain trusting the app
 # across rebuilds. Hardened runtime either way: no code injection, no unsigned libraries.
+# ADHOC_SIGNING=1 ignores both, for public builds that shouldn't carry a personal certificate's name.
 [ -f signing.local ] && . ./signing.local
+if [ "${ADHOC_SIGNING:-}" = "1" ]; then
+  SIGNING_TEAM_ID=""
+  DEVELOPMENT_IDENTITY=""
+fi
 ENTITLEMENTS="Resources/PersonalTools.entitlements"
 IDENTITIES=$(security find-identity -v -p codesigning)
 DEVELOPER_ID_HASH=""
