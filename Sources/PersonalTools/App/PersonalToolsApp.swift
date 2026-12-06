@@ -9,6 +9,15 @@ enum PersonalToolsApp {
             NativeMessagingHost.relayUntilBrowserCloses()
         }
         let application = NSApplication.shared
+        #if DEBUG
+        if let folder = ScreenshotRenderer.requestedFolder(in: CommandLine.arguments) {
+            let renderer = ScreenshotRenderer(folder: folder)
+            application.delegate = renderer
+            application.setActivationPolicy(.accessory)
+            withExtendedLifetime(renderer) { application.run() }
+            return
+        }
+        #endif
         let delegate = AppDelegate()
         application.delegate = delegate
         // Info.plist sets LSUIElement too; repeated so `swift run` also stays out of the Dock.

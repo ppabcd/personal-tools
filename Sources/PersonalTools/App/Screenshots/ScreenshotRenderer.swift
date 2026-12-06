@@ -1,0 +1,103 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+/// Renders the README screenshots: `PersonalTools --render-screenshots <folder>` (debug builds only;
+/// see tools/render_screenshots.sh). Every view gets sample data held in memory, so nothing is read
+/// from the Keychain and nothing real can end up in a picture. The popover stays excluded from
+/// screen capture: views are drawn straight into an image instead of being captured from the screen.
+@MainActor
+final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
+    private struct Scene {
+        let name: String
+        let tool: Tool
+        var devToolboxInput = ""
+    }
+
+    private static let flag = "--render-screenshots"
+    private static let preferencesSuite = "id.rezajuliandri.personaltools.screenshot-samples"
+    private static let panelSize = CGSize(width: 340, height: 460)
+
+    private let folder: URL
+
+    static func requestedFolder(in arguments: [String]) -> URL? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+    }
+
+    init(folder: URL) {
+        self.folder = folder
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            do {
+                try await renderAllScenes()
+            } catch {
+                FileHandle.standardError.write(Data("Rendering failed: \(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func renderAllScenes() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let preferences = try samplePreferences()
+        defer { preferences.removePersistentDomain(forName: Self.preferencesSuite) }
+        let scenes = [
+            Scene(name: "two-factor", tool: .twoFactor),
+            Scene(name: "email-codes", tool: .emailCodes),
+            Scene(name: "dev-toolbox", tool: .devToolbox, devToolboxInput: ScreenshotSamples.jwt(now: .now)),
+        ]
+        for scene in scenes {
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                try await waitUntilCodesAreFresh()
+                let view = sampleRootView(for: scene, preferences: preferences)
+                let image = try await ScreenshotCanvas.framedImage(of: view, size: Self.panelSize, appearance: appearance)
+                let suffix = appearance == .darkAqua ? "dark" : "light"
+                try image.write(to: folder.appendingPathComponent("\(scene.name)-\(suffix).png"))
+                print("Wrote \(scene.name)-\(suffix).png")
+            }
+        }
+    }
+
+    /// Codes about to expire turn red; a picture should show the everyday state instead.
+    private func waitUntilCodesAreFresh() async throws {
+        let period = 30
+        let secondsRemaining = period - Int(Date.now.timeIntervalSince1970) % period
+        guard secondsRemaining < 15 else { return }
+        try await Task.sleep(for: .seconds(secondsRemaining + 1))
+    }
+
+    /// A throwaway preferences domain: the lock is off and a backup "happened" two minutes ago.
+    private func samplePreferences() throws -> UserDefaults {
+        guard let preferences = UserDefaults(suiteName: Self.preferencesSuite) else {
+            throw CocoaError(.featureUnsupported)
+        }
+        preferences.set(false, forKey: "requiresDeviceOwnerAuthentication")
+        preferences.set(Date.now.addingTimeInterval(-120), forKey: "lastBackupAt")
+        return preferences
+    }
+
+    private func sampleRootView(for scene: Scene, preferences: UserDefaults) -> some View {
+        let popover = PopoverController()
+        popover.renderContentOffscreen()
+        let vault = SampleAccountVault(accounts: ScreenshotSamples.accounts)
+        let store = AccountStore(vault: vault)
+        let backup = BackupService(secrets: SampleBackupSecrets(), makeStorage: { _ in OfflineBackupStorage() }, preferences: preferences)
+        let feed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: CodeNotifier())
+        feed.showSampleCodes(ScreenshotSamples.emailCodes(now: .now), relayAddress: ScreenshotSamples.relayAddress)
+        let bridge = BrowserBridge(vault: vault, ensureUnlocked: { false }, copyCode: { _ in })
+        return RootView(initialTool: scene.tool, devToolboxInput: scene.devToolboxInput)
+            .environmentObject(popover)
+            .environmentObject(AppLock(authenticator: DeviceOwnerAuthenticator(), preferences: preferences))
+            .environmentObject(store)
+            .environmentObject(backup)
+            .environmentObject(feed)
+            .environmentObject(CloudflareSetupSession(feed: feed, backup: backup, store: store))
+            .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))
+            .environment(\.locale, Locale(identifier: "en_US"))
+    }
+}
+#endif

@@ -98,3 +98,12 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Personal Tools")
     }
 }
+
+#if DEBUG
+extension PopoverController {
+    /// README screenshots only: views render their content without the popover on screen.
+    func renderContentOffscreen() {
+        isPresented = true
+    }
+}
+#endif

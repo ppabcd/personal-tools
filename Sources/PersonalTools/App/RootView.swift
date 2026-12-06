@@ -9,6 +9,13 @@ struct RootView: View {
     @State private var selectedTool = Tool.twoFactor
     @State private var settingsError: String?
     @State private var isShowingBrowserExtension = false
+    private let devToolboxInput: String
+
+    /// The starting tab, and text already in the Dev toolbox: used for the README screenshots.
+    init(initialTool: Tool = .twoFactor, devToolboxInput: String = "") {
+        _selectedTool = State(initialValue: initialTool)
+        self.devToolboxInput = devToolboxInput
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,7 +68,7 @@ struct RootView: View {
         switch selectedTool {
         case .twoFactor: TwoFactorView()
         case .emailCodes: EmailCodesView()
-        case .devToolbox: DevToolboxView()
+        case .devToolbox: DevToolboxView(initialInput: devToolboxInput)
         }
     }
 

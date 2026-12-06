@@ -3,9 +3,13 @@ import SwiftUI
 /// Small developer conversions, all on this Mac: nothing typed here leaves it or is saved.
 struct DevToolboxView: View {
     @State private var tool = DevTool.auto
-    @State private var input = ""
+    @State private var input: String
     @State private var regenerationCount = 0
     @FocusState private var isInputFocused: Bool
+
+    init(initialInput: String = "") {
+        _input = State(initialValue: initialInput)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

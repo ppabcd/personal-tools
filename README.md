@@ -11,6 +11,14 @@ email, and quick developer conversions. Swift, no third-party dependencies, abou
 
 Everything that touches the cloud runs in **your own Cloudflare account**. There is no shared server.
 
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/two-factor-dark.png"><img src="docs/screenshots/two-factor-light.png" alt="2FA codes with a countdown, search and quick-copy shortcuts" width="280"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/email-codes-dark.png"><img src="docs/screenshots/email-codes-light.png" alt="One-time codes from forwarded emails" width="280"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dev-toolbox-dark.png"><img src="docs/screenshots/dev-toolbox-light.png" alt="Dev toolbox decoding a JWT" width="280"></picture>
+</p>
+
+<p align="center"><sub>Sample data only. 2FA codes · email codes · dev toolbox</sub></p>
+
 ## Install
 
 Download the DMG from Releases, open it and drag **PersonalTools** to **Applications**.
@@ -74,7 +82,11 @@ Requires macOS 14+, Xcode command line tools (Swift 5.10+) and Node 20+ (for the
 ./build.sh            # checks + tests + release build -> dist/PersonalTools.app
 ./build.sh install    # also installs to ~/Applications and launches it
 ./build.sh dmg        # also builds the DMG; notarizes it when a Developer ID and notary profile are set
+tools/render_screenshots.sh   # README screenshots from sample data -> docs/screenshots/
 ```
+
+The screenshots come from a debug-only render mode that fills every screen with made-up sample data
+held in memory. It never reads the Keychain, and the real popover stays excluded from screen capture.
 
 Signing identities and the Developer ID team are never hard-coded. Without `signing.local` the app is signed ad-hoc, which works but makes the Keychain ask again
 after every rebuild. If you fork the app, also change the bundle ID in `Resources/Info.plist` and

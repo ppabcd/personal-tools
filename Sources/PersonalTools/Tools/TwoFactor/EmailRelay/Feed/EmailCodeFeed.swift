@@ -226,3 +226,14 @@ final class EmailCodeFeed: ObservableObject {
         start()
     }
 }
+
+#if DEBUG
+extension EmailCodeFeed {
+    /// README screenshots only: shows sample codes without a relay, a Keychain read or a notification.
+    func showSampleCodes(_ samples: [EmailCode], relayAddress: String) {
+        codes = samples
+        self.relayAddress = relayAddress
+        state = .connected
+    }
+}
+#endif
