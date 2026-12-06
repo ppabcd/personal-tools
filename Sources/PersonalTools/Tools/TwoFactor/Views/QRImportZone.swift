@@ -61,7 +61,8 @@ struct QRImportZone: View {
     }
 
     private func deliverImage(at url: URL?) {
-        guard let url, let image = NSImage(contentsOf: url) else { return onFailure("Couldn't open that image.") }
+        // Only files: a URL dropped from a browser would otherwise be fetched over the network here.
+        guard let url, url.isFileURL, let image = NSImage(contentsOf: url) else { return onFailure("Couldn't open that image.") }
         onImageReady(image)
     }
 
@@ -70,18 +71,26 @@ struct QRImportZone: View {
         onImageReady(image)
     }
 
+    private func loadDroppedImage(from provider: NSItemProvider) {
+        _ = provider.loadObject(ofClass: NSImage.self) { image, _ in
+            DispatchQueue.main.async { deliverImage(image as? NSImage) }
+        }
+    }
+
     private func importDroppedItems(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
         if provider.canLoadObject(ofClass: URL.self) {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                DispatchQueue.main.async { deliverImage(at: url) }
+                // An image dragged from a browser offers its web address too: use the image itself.
+                guard url?.isFileURL == false, provider.canLoadObject(ofClass: NSImage.self) else {
+                    return DispatchQueue.main.async { deliverImage(at: url) }
+                }
+                loadDroppedImage(from: provider)
             }
             return true
         }
         guard provider.canLoadObject(ofClass: NSImage.self) else { return false }
-        _ = provider.loadObject(ofClass: NSImage.self) { image, _ in
-            DispatchQueue.main.async { deliverImage(image as? NSImage) }
-        }
+        loadDroppedImage(from: provider)
         return true
     }
 }

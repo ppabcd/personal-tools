@@ -87,7 +87,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
         let backup = BackupService(secrets: SampleBackupSecrets(), makeStorage: { _ in OfflineBackupStorage() }, preferences: preferences)
         let feed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: CodeNotifier())
         feed.showSampleCodes(ScreenshotSamples.emailCodes(now: .now), relayAddress: ScreenshotSamples.relayAddress)
-        let bridge = BrowserBridge(vault: vault, ensureUnlocked: { false }, copyCode: { _ in })
+        let bridge = BrowserBridge(vault: vault, ensureUnlocked: { _ in false }, copyCode: { _ in })
         return RootView(initialTool: scene.tool, devToolboxInput: scene.devToolboxInput)
             .environmentObject(popover)
             .environmentObject(AppLock(authenticator: DeviceOwnerAuthenticator(), requirement: SampleLockOff()))

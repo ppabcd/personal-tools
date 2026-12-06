@@ -37,7 +37,11 @@ enum OTPInputKind {
 
 /// Turns whatever the user pastes or scans into accounts.
 enum OTPImport {
+    /// Far above any real export link (a full Google Authenticator QR holds under 3 KB).
+    private static let maximumInputLength = 64 * 1024
+
     static func accounts(from text: String, manualLabel: AccountLabel = .empty) throws -> [OTPAccount] {
+        guard text.utf8.count <= maximumInputLength else { throw OTPImportError.malformed("such a long input") }
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         switch OTPInputKind(of: input) {
         case .migrationLink: return try AuthenticatorMigrationParser.accounts(from: input)

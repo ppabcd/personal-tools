@@ -28,15 +28,26 @@ export function parseMail(raw) {
   };
 }
 
+// Header values are cut to this before any pattern runs on them, so a crafted header can't make
+// the regexes below take time in proportion to its length squared.
+const MAX_HEADER_VALUE = 998;
+
 export function displaySender(from) {
-  const named = /^\s*"?([^"<]+?)"?\s*</.exec(from);
+  const header = from.slice(0, MAX_HEADER_VALUE);
+  const named = /^\s*"?([^"<]+?)"?\s*</.exec(header);
   if (named) return named[1].trim();
-  return addressIn(from);
+  return addressIn(header);
 }
 
 export function addressIn(headerValue) {
-  const bracketed = /<([^>]+)>/.exec(headerValue);
-  return (bracketed ? bracketed[1] : headerValue).trim();
+  const header = headerValue.slice(0, MAX_HEADER_VALUE);
+  const bracketed = /<([^<>]+)>/.exec(header);
+  return (bracketed ? bracketed[1] : header).trim();
+}
+
+// Control and bidirectional-override characters could disguise a subject or sender in a notification.
+export function displayable(text) {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
 }
 
 // Gmail forwards with an envelope sender like name+caf_=otp=example.com@gmail.com and ignores dots.
@@ -45,9 +56,9 @@ export function normalizeAddress(address) {
   const parts = address.trim().toLowerCase().split("@");
   if (parts.length !== 2 || parts.some((part) => part === "" || /["\\\s]/.test(part))) return "";
   const [localPart, domain] = parts;
-  const withoutTag = localPart.split("+")[0];
   const isGmail = domain === "gmail.com" || domain === "googlemail.com";
-  return `${isGmail ? withoutTag.replaceAll(".", "") : withoutTag}@${domain}`;
+  // Only Gmail's own rules: elsewhere a +tag or a dot may name a different mailbox.
+  return isGmail ? `${localPart.split("+")[0].replaceAll(".", "")}@${domain}` : `${localPart}@${domain}`;
 }
 
 // The first (ARC-)Authentication-Results header, unfolded: the one the receiving server added last.
@@ -116,17 +127,34 @@ function decodeHeaderWords(value) {
 }
 
 function htmlToText(html) {
-  return html
-    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, " ")
+  return withoutHiddenBlocks(html)
     .replace(/<br\s*\/?>|<\/(p|div|tr|td|th|h\d|li|table)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^<>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
-    .replace(/&#(\d+);/g, (_, number) => String.fromCodePoint(Number(number)))
+    .replace(/&#(\d{1,7});/g, (_, number) => (Number(number) <= 0x10ffff ? String.fromCodePoint(Number(number)) : " "))
     .replace(/[ \t]+/g, " ");
+}
+
+// Drops <style>, <script> and <head> blocks in one forward pass (a lazy regex with a backreference
+// would rescan to the end for every unclosed opening tag).
+function withoutHiddenBlocks(html) {
+  const lower = html.toLowerCase();
+  let kept = "";
+  let position = 0;
+  while (position < html.length) {
+    const opening = /<(style|script|head)\b/g;
+    opening.lastIndex = position;
+    const found = opening.exec(lower);
+    if (!found) break;
+    kept += html.slice(position, found.index) + " ";
+    const closing = lower.indexOf(`</${found[1]}>`, found.index);
+    position = closing === -1 ? html.length : closing + found[1].length + 3;
+  }
+  return kept + html.slice(position);
 }
 
 function latin1Bytes(text) {

@@ -72,7 +72,7 @@ struct R2BackupProvisioner {
         guard accounts.count == 1, let account = accounts.first else {
             throw R2ProvisioningError.accountAmbiguous(accounts.count)
         }
-        return account.id
+        return try CloudflareAPI.checkedID(account.id)
     }
 
     private func ensureBucket(_ bucket: String, in accountID: String) async throws {

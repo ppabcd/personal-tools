@@ -28,24 +28,31 @@ struct EmailCode: Identifiable, Equatable {
 extension EmailCode {
     private static let millisecondsPerSecond = 1000.0
     private static let confirmationHosts: Set = ["mail-settings.google.com", "mail.google.com"]
+    /// The Worker's own limit; a code is never shown for longer, whatever the delivery says.
+    private static let codeLifetimeMilliseconds = 10 * 60 * 1000.0
 
-    /// Checked again here so a tampered relay can't make the app open anything but Google.
+    /// Checked again here, as strictly as the Worker does, so a tampered relay can't make the app
+    /// open anything but Google's mail settings.
     static func confirmationLink(from text: String?) -> URL? {
         guard let text, let url = URL(string: text), url.scheme == "https",
-              let host = url.host(), confirmationHosts.contains(host)
+              let host = url.host(), confirmationHosts.contains(host), url.path().hasPrefix("/mail/")
         else { return nil }
         return url
     }
 
+    /// The times come from inside the sealed contents when they are there: the outer delivery
+    /// isn't encrypted, so a tampered transport could otherwise keep an old code listed for long.
     init(delivery: RelayDelivery, contents: EmailCodeContents) {
+        let receivedAt = contents.receivedAt ?? delivery.receivedAt
+        let expiresAt = min(delivery.expiresAt, receivedAt + Self.codeLifetimeMilliseconds)
         self.init(
             id: delivery.id,
             sender: contents.sender,
             subject: contents.subject,
             code: contents.code,
             confirmationLink: Self.confirmationLink(from: contents.link),
-            receivedAt: Date(timeIntervalSince1970: delivery.receivedAt / Self.millisecondsPerSecond),
-            expiresAt: Date(timeIntervalSince1970: delivery.expiresAt / Self.millisecondsPerSecond)
+            receivedAt: Date(timeIntervalSince1970: receivedAt / Self.millisecondsPerSecond),
+            expiresAt: Date(timeIntervalSince1970: expiresAt / Self.millisecondsPerSecond)
         )
     }
 }
@@ -78,6 +85,8 @@ struct EmailCodeContents: Decodable, Equatable {
     let subject: String
     let code: String?
     var link: String?
+    /// Sealed by the Worker along with the code (milliseconds since 1970).
+    var receivedAt: Double?
 }
 
 enum EmailRelayError: LocalizedError, Equatable {

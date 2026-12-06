@@ -102,12 +102,15 @@ struct CloudflareSetupView: View {
     }
 
     /// Setting up a backup again reuses (and shows) the existing recovery key and moves later
-    /// backups to the new bucket, so it asks for the owner the way Show Recovery Key does.
+    /// backups to the new bucket; starting email codes over replaces the relay key. Both ask for
+    /// the owner the way Show Recovery Key does.
     private func startSetup() {
-        let needsOwner = session.choices.includesBackup && backup.holdsBackupKeyOrConnection
+        let replacesRelay = session.choices.includesEmailCodes && session.choices.startsEmailCodesOver
+            && feed.state != .notConfigured
+        let needsOwner = replacesRelay || (session.choices.includesBackup && backup.holdsBackupKeyOrConnection)
         Task {
             await popoverController.keepOpen(whileAwaiting: {
-                if needsOwner, !(await appLock.confirmOwner(reason: "set up your 2FA backup again")) { return }
+                if needsOwner, !(await appLock.confirmOwner(reason: "change your backup or email relay setup")) { return }
                 await session.setUpChosenFeatures()
             })
         }

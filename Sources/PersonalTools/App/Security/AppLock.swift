@@ -6,6 +6,7 @@ import AppKit
 final class AppLock: ObservableObject {
     private static let idleTimeout: TimeInterval = 5 * 60
     private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
+    private static let screensaverStartedNotification = Notification.Name("com.apple.screensaver.didstart")
 
     @Published private(set) var isLocked: Bool
     @Published private(set) var requiresAuthentication: Bool
@@ -16,6 +17,10 @@ final class AppLock: ObservableObject {
     private var lastActivity = Date.distantPast
     /// Kept for the app's lifetime; the lock is never torn down before the process exits.
     private var lockTriggerObservers: [NSObjectProtocol] = []
+    /// Counts lock events, so an unlock approved while the Mac went to sleep doesn't undo that lock.
+    private var lockCount = 0
+    /// One prompt at a time: requests that arrive meanwhile wait for its outcome.
+    private var pendingUnlock: Task<Void, Never>?
 
     init(authenticator: DeviceOwnerAuthenticator, requirement: LockRequirementStore = KeychainLockRequirementStore()) {
         let requiresAuthentication = requirement.isLockRequired()
@@ -33,14 +38,22 @@ final class AppLock: ObservableObject {
     }
 
     func lock() {
+        lockCount += 1
         isLocked = requiresAuthentication
     }
 
-    func unlock() async {
+    func unlock(reason: String = "unlock your 2FA codes") async {
         guard isLocked else { return }
-        guard await confirmOwner(reason: "unlock your 2FA codes") else { return }
-        isLocked = false
-        lastActivity = Date()
+        if let pendingUnlock { return await pendingUnlock.value }
+        let lockCountBefore = lockCount
+        let attempt = Task { @MainActor in
+            guard await confirmOwner(reason: reason), lockCount == lockCountBefore else { return }
+            isLocked = false
+            lastActivity = Date()
+        }
+        pendingUnlock = attempt
+        await attempt.value
+        pendingUnlock = nil
     }
 
     func requireAuthentication() {
@@ -86,6 +99,7 @@ final class AppLock: ObservableObject {
             (workspace, NSWorkspace.screensDidSleepNotification),
             (workspace, NSWorkspace.sessionDidResignActiveNotification),
             (DistributedNotificationCenter.default(), Self.screenLockedNotification),
+            (DistributedNotificationCenter.default(), Self.screensaverStartedNotification),
         ]
         lockTriggerObservers = triggers.map { center, name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

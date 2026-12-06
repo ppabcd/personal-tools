@@ -41,12 +41,13 @@ struct BrowserReply: Encodable, Equatable {
 @MainActor
 struct BrowserBridge {
     let vault: AccountVault
-    let ensureUnlocked: () async -> Bool
+    /// Given the site, so the Touch ID prompt can say which page asked.
+    let ensureUnlocked: (String) async -> Bool
     let copyCode: (String) -> Void
 
     func reply(to request: BrowserRequest) async -> BrowserReply {
         guard let site = SiteMatcher.site(of: request.url) else { return .failure("Open a website first.") }
-        guard await ensureUnlocked() else { return .failure("Personal Tools is locked.") }
+        guard await ensureUnlocked(site) else { return .failure("Personal Tools is locked.") }
         do {
             let accounts = try vault.loadAccounts()
             switch request.type {

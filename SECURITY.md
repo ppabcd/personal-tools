@@ -22,5 +22,10 @@ before disclosing it publicly.
 ## Out of scope
 
 - Attacks that need an already compromised macOS user account with full disk access or root
+- Other programs running as the same macOS user. They can, for example, edit the unpacked browser
+  extension in `~/Library/Application Support/id.rezajuliandri.personaltools/BrowserExtension`
+  (the browser still trusts it by its pinned ID) or start a browser themselves. The app makes this
+  harder (signature checks on both ends of the local socket, Keychain items only it created) but
+  doesn't claim to stop it.
 - Social engineering of the owner
 - Issues in Cloudflare, Google or Apple services themselves

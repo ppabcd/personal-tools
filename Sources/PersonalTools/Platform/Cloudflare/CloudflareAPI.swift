@@ -38,6 +38,9 @@ struct CloudflareAPI {
 
     private static let baseURL = "https://api.cloudflare.com/client/v4"
 
+    private static let idPattern = #/[a-f0-9]{32}/#
+    private static let subdomainPattern = #/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/#
+
     private let token: String
     private let session = URLSession(configuration: .ephemeral)
 
@@ -46,7 +49,7 @@ struct CloudflareAPI {
     }
 
     func result<Result: Decodable>(of request: CloudflareRequest, as type: Result.Type) async throws -> Result {
-        let (body, response) = try await session.data(for: try urlRequest(for: request))
+        let (body, response) = try await session.data(for: try urlRequest(for: request), delegate: RefusesRedirects())
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         let envelope = decodedEnvelope(Result.self, from: body)
         guard let envelope, envelope.success else {
@@ -55,6 +58,23 @@ struct CloudflareAPI {
         if let result = envelope.result { return result }
         if let ignored = IgnoredResult() as? Result { return ignored }
         throw CloudflareAPIError(statusCode: statusCode, messages: ["The response had no result."])
+    }
+
+    /// Account, zone and other ids from responses go into later request paths, so only the
+    /// 32-hex form Cloudflare uses is accepted.
+    static func checkedID(_ id: String) throws -> String {
+        guard id.wholeMatch(of: idPattern) != nil else {
+            throw CloudflareAPIError(statusCode: 0, messages: ["Unexpected id in Cloudflare's answer."])
+        }
+        return id
+    }
+
+    /// A workers.dev subdomain becomes part of the URL that later receives the device token.
+    static func checkedSubdomain(_ subdomain: String) throws -> String {
+        guard subdomain.wholeMatch(of: subdomainPattern) != nil else {
+            throw CloudflareAPIError(statusCode: 0, messages: ["Unexpected workers.dev subdomain."])
+        }
+        return subdomain
     }
 
     private func urlRequest(for request: CloudflareRequest) throws -> URLRequest {
@@ -85,4 +105,17 @@ private struct ResponseEnvelope<Result: Decodable>: Decodable {
     let success: Bool
     let errors: [Message]
     let result: Result?
+}
+
+/// The token rides in the Authorization header, so a redirect anywhere is refused rather than followed.
+private final class RefusesRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    // strict-rules: ignore KR005 URLSessionTaskDelegate fixes this signature
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
 }

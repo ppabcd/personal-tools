@@ -5,7 +5,7 @@
 // The email itself is never stored or logged; only the sealed result is.
 
 import { DurableObject } from "cloudflare:workers";
-import { bytesToLatin1, displaySender, parseMail, topmostAuthenticationResults } from "./mail.js";
+import { bytesToLatin1, displayable, displaySender, parseMail, topmostAuthenticationResults } from "./mail.js";
 import { isGmailForwardingConfirmation, senderRejection, seededSenderList, validSenderList } from "./senders.js";
 import { codeInMail, gmailConfirmationLink } from "./code-extractor.js";
 import { sealForRecipient } from "./seal.js";
@@ -14,6 +14,8 @@ import { sealForRecipient } from "./seal.js";
 const MAX_RAW_BYTES = 64 * 1024;
 const MAX_SUBJECT_LENGTH = 200;
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
+// Pending codes kept at once; beyond this the oldest go, so a flood can't pile up on the Mac.
+const MAX_PENDING_CODES = 50;
 
 export default {
   async email(message, env) {
@@ -35,8 +37,8 @@ export default {
     const receivedAt = Date.now();
     const envelope = await sealForRecipient(
       {
-        sender: displaySender(mail.from),
-        subject: mail.subject.slice(0, MAX_SUBJECT_LENGTH),
+        sender: displayable(displaySender(mail.from)),
+        subject: displayable(mail.subject).slice(0, MAX_SUBJECT_LENGTH),
         code: codeInMail(mail),
         link: isGmailForwardingConfirmation(senders) ? gmailConfirmationLink(mail) : null,
         receivedAt,
@@ -97,9 +99,17 @@ export class OtpInbox extends DurableObject {
 
   async deliver(code) {
     await this.ctx.storage.put(`code:${code.id}`, code);
+    await this.dropOldestBeyondLimit();
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(code.expiresAt);
     for (const socket of this.ctx.getWebSockets()) socket.send(JSON.stringify(code));
     return new Response(null, { status: 204 });
+  }
+
+  async dropOldestBeyondLimit() {
+    const stored = [...(await this.ctx.storage.list({ prefix: "code:" }))];
+    if (stored.length <= MAX_PENDING_CODES) return;
+    const oldestFirst = stored.sort(([, a], [, b]) => a.receivedAt - b.receivedAt);
+    await this.ctx.storage.delete(oldestFirst.slice(0, stored.length - MAX_PENDING_CODES).map(([key]) => key));
   }
 
   async pendingCodes() {
@@ -129,7 +139,7 @@ function inbox(env) {
 
 async function isAuthorized(request, env) {
   const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return false;
+  if (!token || typeof env.DEVICE_TOKEN_SHA256 !== "string") return false;
   const presented = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
   const expected = Uint8Array.from(env.DEVICE_TOKEN_SHA256.match(/../g) ?? [], (hex) => parseInt(hex, 16));
   return presented.length === expected.length && crypto.subtle.timingSafeEqual(presented, expected);

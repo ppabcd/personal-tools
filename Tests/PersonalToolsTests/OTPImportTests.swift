@@ -68,6 +68,22 @@ final class OTPImportTests: XCTestCase {
             .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         return "otpauth-migration://offline?data=\(encoded)"
     }
+
+    func testPeriodsOutsideFiveMinutesAreRefused() {
+        XCTAssertThrowsError(try OTPImport.accounts(from: "otpauth://totp/X:a?secret=JBSWY3DPEHPK3PXP&period=99999999"))
+        XCTAssertThrowsError(try OTPImport.accounts(from: "otpauth://totp/X:a?secret=JBSWY3DPEHPK3PXP&period=0"))
+        XCTAssertEqual(try OTPImport.accounts(from: "otpauth://totp/X:a?secret=JBSWY3DPEHPK3PXP&period=60").first?.period, 60)
+    }
+
+    func testStoredAccountsWithImpossibleDigitsAreRefused() {
+        let saved = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","issuer":"X","name":"a","#
+            + #""secret":"SGVsbG8=","digits":19,"period":30,"algorithm":"sha1"}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(OTPAccount.self, from: Data(saved.utf8)))
+    }
+
+    func testVeryLongInputIsRefused() {
+        XCTAssertThrowsError(try OTPImport.accounts(from: String(repeating: "A", count: 70_000)))
+    }
 }
 
 private struct MigrationEntry {

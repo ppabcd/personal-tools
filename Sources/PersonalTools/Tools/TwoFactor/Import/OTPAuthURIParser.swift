@@ -2,7 +2,6 @@ import Foundation
 
 /// Reads `otpauth://totp/Issuer:name?secret=…` links (Google's Key URI format).
 enum OTPAuthURIParser {
-    private static let supportedDigitCounts = 6...8
 
     static func account(from uri: String) throws -> OTPAccount {
         let components = try totpComponents(of: uri)
@@ -41,10 +40,13 @@ enum OTPAuthURIParser {
     }
 
     private static func applyOptionalSettings(_ parameters: [String: String], to account: inout OTPAccount) throws {
-        if let digits = parameters["digits"].flatMap(Int.init), supportedDigitCounts.contains(digits) {
+        if let digits = parameters["digits"].flatMap(Int.init), OTPAccount.supportedDigits.contains(digits) {
             account.digits = digits
         }
-        if let period = parameters["period"].flatMap(Int.init), period > 0 {
+        if let periodText = parameters["period"] {
+            guard let period = Int(periodText), OTPAccount.supportedPeriods.contains(period) else {
+                throw OTPImportError.unsupported("a code period of \(periodText.prefix(12)) seconds")
+            }
             account.period = period
         }
         guard let algorithmName = parameters["algorithm"]?.lowercased() else { return }

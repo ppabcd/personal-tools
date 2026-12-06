@@ -37,6 +37,13 @@ DEVELOPER_ID=$(choose "Developer ID Application")
 DEVELOPMENT=$(choose "Apple Development")
 TEAM_ID=$(echo "$DEVELOPER_ID" | sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p')
 
+# build.sh reads these as plain KEY="value" lines, so a value may not carry quotes or shell syntax.
+for value in "$DEVELOPMENT" "${NOTARY_PROFILE:-personal-tools}"; do
+  case "$value" in
+    *[\"\$\`\\]*) echo "error: unexpected character in \"$value\"" >&2; exit 1 ;;
+  esac
+done
+
 cat > signing.local <<EOF
 # Written by tools/configure_signing.sh. Git-ignored: your identity stays on this Mac.
 SIGNING_TEAM_ID="$TEAM_ID"

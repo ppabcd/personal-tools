@@ -18,7 +18,11 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
         let copyAction = UNNotificationAction(identifier: Self.copyActionID, title: "Copy Code")
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.categoryID, actions: [copyAction], intentIdentifiers: []),
+            // When previews are hidden (on the lock screen, by default), show this instead of the code.
+            UNNotificationCategory(
+                identifier: Self.categoryID, actions: [copyAction], intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: "Verification code received", options: []
+            ),
         ])
     }
 

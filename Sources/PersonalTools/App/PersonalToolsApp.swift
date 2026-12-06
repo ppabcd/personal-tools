@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -30,6 +31,7 @@ enum PersonalToolsApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popoverController: PopoverController?
     private var openShortcut: GlobalHotKey?
+    private var lockObservation: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StandardEditMenu.install()
@@ -44,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
         browserIntegration.resumeIfEnabled()
         let cloudflareSetup = CloudflareSetupSession(feed: emailCodeFeed, backup: backupService, store: accountStore)
+        lockObservation = appLock.$isLocked.filter { $0 }.sink { _ in cloudflareSetup.hideRecoveryKey() }
         popoverController.showContent(
             RootView()
                 .environmentObject(popoverController)
@@ -62,9 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func browserBridge(vault: AccountVault, appLock: AppLock, popover: PopoverController) -> BrowserBridge {
         BrowserBridge(
             vault: vault,
-            ensureUnlocked: {
+            ensureUnlocked: { site in
                 appLock.relockIfIdle()
-                await appLock.unlock()
+                await appLock.unlock(reason: "copy a 2FA code for \(site), asked by the browser extension")
                 return !appLock.isLocked
             },
             copyCode: { code in
