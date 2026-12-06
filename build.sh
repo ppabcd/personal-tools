@@ -15,12 +15,15 @@ fi
 python3 tools/strict_check_swift.py
 (cd worker && node --test "test/*.test.js")
 swift test
-swift build -c release
+# Universal: runs natively on Apple silicon and Intel Macs.
+UNIVERSAL=(-c release --arch arm64 --arch x86_64)
+swift build "${UNIVERSAL[@]}"
+BINARY="$(swift build "${UNIVERSAL[@]}" --show-bin-path)/PersonalTools"
 
 APP="dist/PersonalTools.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/PersonalTools "$APP/Contents/MacOS/"
+cp "$BINARY" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_icons.swift
 # The relay Worker the app deploys into the owner's Cloudflare account.
