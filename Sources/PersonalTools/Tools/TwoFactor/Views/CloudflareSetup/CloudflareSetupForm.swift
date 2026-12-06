@@ -70,12 +70,21 @@ struct CloudflareSetupForm: View {
     private var tokenSection: some View {
         labeled("Cloudflare API token") {
             VStack(alignment: .leading, spacing: 4) {
-                SecureField("Used once for setup, never saved", text: $choices.apiToken)
+                SecureField(tokenPlaceholder, text: $choices.apiToken)
+                if let expiresAt = choices.keptTokenExpiresAt {
+                    note("A token is kept on this Mac until \(expiresAt.formatted(date: .omitted, time: .shortened)). Leave this empty to use it.")
+                } else {
+                    Toggle("Keep on this Mac for 24 hours", isOn: $choices.keepsToken).controlSize(.small)
+                }
                 if choices.includesBackup || choices.includesEmailCodes {
                     SetupGuideView(guide: CloudflareTokenGuide.guide(for: choices.scope))
                 }
             }
         }
+    }
+
+    private var tokenPlaceholder: String {
+        choices.keptTokenExpiresAt == nil ? "Used for this setup only, unless kept below" : "Kept token (or paste a new one)"
     }
 
     private func note(_ text: String) -> some View {

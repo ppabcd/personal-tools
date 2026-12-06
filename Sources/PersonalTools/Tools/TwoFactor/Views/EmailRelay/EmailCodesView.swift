@@ -137,7 +137,7 @@ private struct EmailRelayIntroView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("You need a domain on Cloudflare and a Cloudflare API token, used once and never stored. "
+            Text("You need a domain on Cloudflare and a Cloudflare API token, not stored unless you choose to keep it for a day. "
                  + "The same token can also set up the 2FA backup.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

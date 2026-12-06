@@ -28,7 +28,7 @@ struct IgnoredResult: Decodable {
 }
 
 /// The Cloudflare v4 REST API with a user-supplied API token. Used only during setup:
-/// the token is never stored.
+/// this type never stores the token (see KeptCloudflareToken for the opt-in day).
 struct CloudflareAPI {
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()

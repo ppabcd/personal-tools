@@ -136,3 +136,9 @@ final class RelayUpdateChoicesTests: XCTestCase {
         XCTAssertNotEqual(RelayWorkerVersion.fingerprint(of: modules), RelayWorkerVersion.fingerprint(of: changed))
     }
 }
+
+final class KeptTokenChoicesTests: XCTestCase {
+    func testKeptTokenLastsADay() {
+        XCTAssertEqual(KeptCloudflareToken.lifetime, 86_400)
+    }
+}
