@@ -57,9 +57,9 @@ enum ULIDTransform {
         var bits = [false, false] + bytes.flatMap { byte in (0..<8).map { byte & (0x80 >> $0) != 0 } }
         var characters: [Character] = []
         while !bits.isEmpty {
-            let chunk = bits.prefix(5)
-            bits.removeFirst(chunk.count)
-            let index = chunk.reduce(0) { (value: Int, isSet: Bool) in value << 1 | (isSet ? 1 : 0) }
+            var index = 0
+            for isSet in bits.prefix(5) { index = index << 1 | (isSet ? 1 : 0) }
+            bits.removeFirst(min(5, bits.count))
             characters.append(alphabet[index])
         }
         return String(characters)
