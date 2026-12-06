@@ -12,7 +12,7 @@ if [ "${1:-}" = "signing" ]; then
 fi
 
 python3 tools/strict_check_swift.py
-(cd worker && node --test test/)
+(cd worker && node --test "test/*.test.js")
 swift test
 swift build -c release
 
