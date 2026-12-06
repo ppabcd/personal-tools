@@ -7,6 +7,7 @@ struct CloudflareSetupView: View {
     @EnvironmentObject private var feed: EmailCodeFeed
     @EnvironmentObject private var backup: BackupService
     @EnvironmentObject private var popoverController: PopoverController
+    @EnvironmentObject private var appLock: AppLock
 
     var body: some View {
         ScrollView {
@@ -97,9 +98,15 @@ struct CloudflareSetupView: View {
         step.rawValue > (session.currentStep?.rawValue ?? -1)
     }
 
+    /// Setting up a backup again reuses (and shows) the existing recovery key and moves later
+    /// backups to the new bucket, so it asks for the owner the way Show Recovery Key does.
     private func startSetup() {
+        let needsOwner = session.choices.includesBackup && backup.holdsBackupKeyOrConnection
         Task {
-            await popoverController.keepOpen(whileAwaiting: { await session.setUpChosenFeatures() })
+            await popoverController.keepOpen(whileAwaiting: {
+                if needsOwner, !(await appLock.confirmOwner(reason: "set up your 2FA backup again")) { return }
+                await session.setUpChosenFeatures()
+            })
         }
     }
 }

@@ -10,18 +10,25 @@ final class SiteMatcherTests: XCTestCase {
         XCTAssertNil(SiteMatcher.site(of: "http://localhost:3000"))
     }
 
+    func testSharedHostingIsSplitPerPublisher() {
+        XCTAssertEqual(SiteMatcher.site(of: "https://alex.github.io/x"), "alex.github.io")
+        XCTAssertEqual(SiteMatcher.site(of: "https://login.github-sso.pages.dev/"), "github-sso.pages.dev")
+        XCTAssertEqual(SiteMatcher.site(of: "https://a.b.s3.amazonaws.com/"), "b.s3.amazonaws.com")
+        XCTAssertNil(SiteMatcher.site(of: "https://github.io/"))
+    }
+
     func testIssuerGuessesAvoidLookalikes() {
         let accounts = [account("Dicoding Indonesia"), account("GitHub"), account("Go"), account("Google")]
-        XCTAssertEqual(SiteMatcher.accounts(for: "dicoding.com", in: accounts).map(\.issuer), ["Dicoding Indonesia"])
-        XCTAssertEqual(SiteMatcher.accounts(for: "google.com", in: accounts).map(\.issuer), ["Google"])
-        XCTAssertEqual(SiteMatcher.accounts(for: "gitlab.com", in: accounts), [])
+        XCTAssertEqual(SiteMatcher.accounts(for: "dicoding.com", in: accounts).accounts.map(\.issuer), ["Dicoding Indonesia"])
+        XCTAssertEqual(SiteMatcher.accounts(for: "google.com", in: accounts).accounts.map(\.issuer), ["Google"])
+        XCTAssertEqual(SiteMatcher.accounts(for: "gitlab.com", in: accounts).accounts, [])
     }
 
     func testRememberedSiteWinsOverGuesses() {
         var work = account("Google")
         work.websites = ["google.com"]
         let accounts = [account("Google"), work]
-        XCTAssertEqual(SiteMatcher.accounts(for: "google.com", in: accounts), [work])
+        XCTAssertEqual(SiteMatcher.accounts(for: "google.com", in: accounts), .init(accounts: [work], isRemembered: true))
     }
 }
 
@@ -29,13 +36,32 @@ final class SiteMatcherTests: XCTestCase {
 final class BrowserBridgeTests: XCTestCase {
     private var copied: [String] = []
 
-    func testSingleMatchIsCopiedStraightAway() async {
-        let vault = MemoryVault(accounts: [account("Dicoding"), account("GitHub")])
+    func testSingleRememberedMatchIsCopiedStraightAway() async {
+        var dicoding = account("Dicoding")
+        dicoding.websites = ["dicoding.com"]
+        let vault = MemoryVault(accounts: [dicoding, account("GitHub")])
         let reply = await bridge(vault).reply(to: BrowserRequest(type: .codeForSite, url: "https://dicoding.com/"))
         XCTAssertEqual(reply.status, .copied)
         XCTAssertEqual(copied.count, 1)
         XCTAssertNil(try? JSONEncoder().encode(reply).firstRange(of: Data((copied.first ?? "x").utf8)),
                      "the code itself must never be sent to the browser")
+    }
+
+    func testGuessedMatchIsOfferedNotCopied() async {
+        let vault = MemoryVault(accounts: [account("GitHub"), account("Dicoding")])
+        let reply = await bridge(vault).reply(to: BrowserRequest(type: .codeForSite, url: "https://github.com.evil.test"))
+        XCTAssertNotEqual(reply.status, .copied)
+        let lookalike = await bridge(vault).reply(to: BrowserRequest(type: .codeForSite, url: "https://github.co.id"))
+        XCTAssertEqual(lookalike.status, .choose)
+        XCTAssertEqual(lookalike.accounts?.map(\.issuer), ["GitHub"])
+        XCTAssertTrue(copied.isEmpty)
+    }
+
+    func testOnlyOurExtensionMayStartTheHost() {
+        let ours = "chrome-extension://\(BrowserExtensionInstaller.extensionID)/"
+        XCTAssertTrue(NativeMessagingHost.isFromOurExtension(["app", ours]))
+        XCTAssertFalse(NativeMessagingHost.isFromOurExtension(["app", "chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh/"]))
+        XCTAssertFalse(NativeMessagingHost.isFromOurExtension(["app"]))
     }
 
     func testSeveralMatchesAskWithoutCopying() async {

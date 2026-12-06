@@ -6,7 +6,7 @@ import Foundation
 enum BackupCipher {
     private static let header = Data("PTBK1".utf8)
 
-    private struct Payload: Codable {
+    struct Payload: Codable {
         let createdAt: Date
         let accounts: [OTPAccount]
     }
@@ -18,10 +18,10 @@ enum BackupCipher {
         return header + combined
     }
 
-    static func open(_ blob: Data, with key: BackupKey) throws -> [OTPAccount] {
+    static func open(_ blob: Data, with key: BackupKey) throws -> Payload {
         guard blob.starts(with: header) else { throw BackupError.unrecognizedFormat }
         let plaintext = try decrypt(Data(blob.dropFirst(header.count)), with: key)
-        return try JSONDecoder().decode(Payload.self, from: plaintext).accounts
+        return try JSONDecoder().decode(Payload.self, from: plaintext)
     }
 
     private static func decrypt(_ combined: Data, with key: BackupKey) throws -> Data {

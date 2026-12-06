@@ -39,6 +39,16 @@ final class BackupService: ObservableObject {
 
     var isConfigured: Bool { status != .notConfigured }
 
+    /// True when changing the backup setup would reveal an existing key or redirect backups.
+    /// An unreadable Keychain counts as "yes", so the owner is asked rather than skipped.
+    var holdsBackupKeyOrConnection: Bool {
+        do {
+            return try secrets.loadKey() != nil || secrets.loadCredentials() != nil
+        } catch {
+            return true
+        }
+    }
+
     /// Uploads a first backup before saving anything, so a typo in the token never gets stored.
     /// An existing key is reused: the owner's recovery key stays valid across reconnects.
     func setUp(with credentials: R2Credentials, accounts: [OTPAccount]) async throws -> BackupKey {
@@ -106,21 +116,27 @@ final class BackupService: ObservableObject {
         let now = Date()
         let blob = try BackupCipher.seal(accounts, with: target.key, at: now)
         let storage = makeStorage(target.credentials)
-        try await storage.upload(blob, as: Self.objectKey(for: now))
-        try await pruneOldBackups(in: storage)
+        let uploadedKey = Self.objectKey(for: now)
+        try await storage.upload(blob, as: uploadedKey)
+        try await pruneOldBackups(in: storage, keeping: uploadedKey)
         recordBackup(at: now)
     }
 
+    /// Only names this app writes count, and a backup must have been sealed at the time its name says:
+    /// someone who can write to the bucket but lacks the key can't pass an old backup off as the newest.
     private func downloadLatest(from target: BackupTarget) async throws -> [OTPAccount] {
         let storage = makeStorage(target.credentials)
-        let keys = try await storage.objectKeys(withPrefix: Self.objectPrefix)
+        let keys = try await storage.objectKeys(withPrefix: Self.objectPrefix).filter(Self.isBackupName)
         guard let latestKey = keys.max() else { throw BackupError.noBackupFound }
-        return try BackupCipher.open(try await storage.download(latestKey), with: target.key)
+        let backup = try BackupCipher.open(try await storage.download(latestKey), with: target.key)
+        guard Self.objectKey(for: backup.createdAt) == latestKey else { throw BackupError.wrongKeyOrDamaged }
+        return backup.accounts
     }
 
-    private func pruneOldBackups(in storage: BackupStorage) async throws {
-        let keys = try await storage.objectKeys(withPrefix: Self.objectPrefix).sorted()
-        for staleKey in keys.dropLast(Self.retainedBackupCount) {
+    /// The backup just uploaded always survives, whatever other names the bucket holds.
+    private func pruneOldBackups(in storage: BackupStorage, keeping uploadedKey: String) async throws {
+        let keys = try await storage.objectKeys(withPrefix: Self.objectPrefix).filter(Self.isBackupName).sorted()
+        for staleKey in keys.dropLast(Self.retainedBackupCount) where staleKey != uploadedKey {
             try await storage.delete(staleKey)
         }
     }
@@ -150,6 +166,12 @@ final class BackupService: ObservableObject {
             return .failed(error.localizedDescription)
         }
     }
+
+    private static func isBackupName(_ objectKey: String) -> Bool {
+        objectKey.wholeMatch(of: backupNamePattern) != nil
+    }
+
+    private static let backupNamePattern = #/personal-tools/2fa/backup-\d{8}T\d{9}Z\.ptbackup/#
 
     /// Timestamped names sort chronologically, so the newest backup is simply the largest key.
     private static func objectKey(for date: Date) -> String {

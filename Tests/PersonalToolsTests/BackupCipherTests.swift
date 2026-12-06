@@ -9,7 +9,7 @@ final class BackupCipherTests: XCTestCase {
     func testSealedBackupOpensWithTheSameKey() throws {
         let key = BackupKey.generate()
         let blob = try BackupCipher.seal(accounts, with: key, at: Date())
-        XCTAssertEqual(try BackupCipher.open(blob, with: key), accounts)
+        XCTAssertEqual(try BackupCipher.open(blob, with: key).accounts, accounts)
     }
 
     func testCiphertextDoesNotContainTheAccountNames() throws {

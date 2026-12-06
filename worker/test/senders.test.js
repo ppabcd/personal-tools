@@ -38,3 +38,23 @@ test("Gmail forwarding confirmation is let through only from Google", () => {
   assert.equal(isAllowedSender({ envelopeFrom: "x@evilgoogle.com", headerFrom: header }, []), false);
   assert.equal(isAllowedSender({ envelopeFrom: "bounce@mail.google.com", headerFrom: header }, []), true);
 });
+
+test("addresses with a second @ or quoting match nothing", () => {
+  const allowed = ["alex@gmail.com"];
+  assert.equal(isAllowedSender({ envelopeFrom: "alex@gmail.com@evil.test", headerFrom: "" }, allowed), false);
+  assert.equal(isAllowedSender({ envelopeFrom: "\"alex@gmail.com\"@evil.test", headerFrom: "" }, allowed), false);
+});
+
+test("a Cloudflare authentication result must vouch for the envelope domain", () => {
+  const allowed = ["alex@gmail.com"];
+  const forwarded = (results) => ({ envelopeFrom: "alex+caf_=otp=example.com@gmail.com", headerFrom: "", authenticationResults: results });
+  const spfPass = "i=2; mx.cloudflare.net; dkim=none; spf=pass (mx.cloudflare.net) smtp.mailfrom=alex+caf_=otp=example.com@gmail.com";
+  const dkimPass = "mx.cloudflare.net; dkim=pass header.d=gmail.com header.s=20230601; spf=softfail smtp.mailfrom=x@gmail.com";
+  const spoofed = "mx.cloudflare.net; dkim=none; spf=fail smtp.mailfrom=alex@gmail.com; dmarc=fail header.from=gmail.com";
+  const lookalike = "mx.cloudflare.net; dkim=pass header.d=gmail.com.evil.test; spf=pass smtp.mailfrom=a@evilgmail.com";
+  assert.equal(isAllowedSender(forwarded(spfPass), allowed), true);
+  assert.equal(isAllowedSender(forwarded(dkimPass), allowed), true);
+  assert.equal(isAllowedSender(forwarded(spoofed), allowed), false);
+  assert.equal(isAllowedSender(forwarded(lookalike), allowed), false);
+  assert.equal(isAllowedSender(forwarded("other.example; spf=fail"), allowed), true, "only Cloudflare's own result counts");
+});

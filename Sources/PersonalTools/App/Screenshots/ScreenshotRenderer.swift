@@ -70,12 +70,11 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
         try await Task.sleep(for: .seconds(secondsRemaining + 1))
     }
 
-    /// A throwaway preferences domain: the lock is off and a backup "happened" two minutes ago.
+    /// A throwaway preferences domain: a backup "happened" two minutes ago.
     private func samplePreferences() throws -> UserDefaults {
         guard let preferences = UserDefaults(suiteName: Self.preferencesSuite) else {
             throw CocoaError(.featureUnsupported)
         }
-        preferences.set(false, forKey: "requiresDeviceOwnerAuthentication")
         preferences.set(Date.now.addingTimeInterval(-120), forKey: "lastBackupAt")
         return preferences
     }
@@ -91,7 +90,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
         let bridge = BrowserBridge(vault: vault, ensureUnlocked: { false }, copyCode: { _ in })
         return RootView(initialTool: scene.tool, devToolboxInput: scene.devToolboxInput)
             .environmentObject(popover)
-            .environmentObject(AppLock(authenticator: DeviceOwnerAuthenticator(), preferences: preferences))
+            .environmentObject(AppLock(authenticator: DeviceOwnerAuthenticator(), requirement: SampleLockOff()))
             .environmentObject(store)
             .environmentObject(backup)
             .environmentObject(feed)
@@ -99,5 +98,11 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
             .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))
             .environment(\.locale, Locale(identifier: "en_US"))
     }
+}
+
+/// Screenshots show the unlocked app without touching the real lock choice in the Keychain.
+private struct SampleLockOff: LockRequirementStore {
+    func isLockRequired() -> Bool { false }
+    func setLockRequired(_ isRequired: Bool) throws {}
 }
 #endif

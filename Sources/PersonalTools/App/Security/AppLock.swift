@@ -5,7 +5,6 @@ import AppKit
 @MainActor
 final class AppLock: ObservableObject {
     private static let idleTimeout: TimeInterval = 5 * 60
-    private static let requirementKey = "requiresDeviceOwnerAuthentication"
     private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
 
     @Published private(set) var isLocked: Bool
@@ -13,15 +12,15 @@ final class AppLock: ObservableObject {
     @Published private(set) var failureMessage: String?
 
     private let authenticator: DeviceOwnerAuthenticator
-    private let preferences: UserDefaults
+    private let requirement: LockRequirementStore
     private var lastActivity = Date.distantPast
     /// Kept for the app's lifetime; the lock is never torn down before the process exits.
     private var lockTriggerObservers: [NSObjectProtocol] = []
 
-    init(authenticator: DeviceOwnerAuthenticator, preferences: UserDefaults = .standard) {
-        let requiresAuthentication = preferences.object(forKey: Self.requirementKey) as? Bool ?? true
+    init(authenticator: DeviceOwnerAuthenticator, requirement: LockRequirementStore = KeychainLockRequirementStore()) {
+        let requiresAuthentication = requirement.isLockRequired()
         self.authenticator = authenticator
-        self.preferences = preferences
+        self.requirement = requirement
         self.requiresAuthentication = requiresAuthentication
         self.isLocked = requiresAuthentication
         observeLockTriggers()
@@ -45,14 +44,27 @@ final class AppLock: ObservableObject {
     }
 
     func requireAuthentication() {
-        storeRequirement(true)
+        do {
+            try requirement.setLockRequired(true)
+            failureMessage = nil
+        } catch {
+            failureMessage = error.localizedDescription
+        }
+        // Locks for this session even if storing failed; a missing choice reads as "on" next launch anyway.
+        requiresAuthentication = true
         lock()
     }
 
     /// Turning the lock off needs the owner too, or anyone at an unlocked Mac could do it.
     func stopRequiringAuthentication() async {
         guard await confirmOwner(reason: "turn off the Touch ID lock") else { return }
-        storeRequirement(false)
+        do {
+            try requirement.setLockRequired(false)
+        } catch {
+            failureMessage = error.localizedDescription
+            return
+        }
+        requiresAuthentication = false
         isLocked = false
     }
 
@@ -65,11 +77,6 @@ final class AppLock: ObservableObject {
             failureMessage = authenticator.userFacingMessage(for: error)
             return false
         }
-    }
-
-    private func storeRequirement(_ isRequired: Bool) {
-        preferences.set(isRequired, forKey: Self.requirementKey)
-        requiresAuthentication = isRequired
     }
 
     private func observeLockTriggers() {

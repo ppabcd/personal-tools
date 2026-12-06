@@ -26,11 +26,11 @@ struct KeychainItem {
         return result as? Data
     }
 
+    /// Always writes a fresh item rather than updating in place: an item another process created
+    /// first under this name would keep that process's access list, and our secrets with it.
     func save(_ secretBlob: Data) throws {
-        let changes = [kSecValueData as String: secretBlob]
-        let status = SecItemUpdate(identifyingQuery as CFDictionary, changes as CFDictionary)
-        if status == errSecItemNotFound { return try insert(secretBlob) }
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        try delete()
+        try insert(secretBlob)
     }
 
     func delete() throws {

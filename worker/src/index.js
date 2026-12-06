@@ -5,7 +5,7 @@
 // The email itself is never stored or logged; only the sealed result is.
 
 import { DurableObject } from "cloudflare:workers";
-import { bytesToLatin1, displaySender, parseMail } from "./mail.js";
+import { bytesToLatin1, displaySender, parseMail, topmostAuthenticationResults } from "./mail.js";
 import { isAllowedSender, isGmailForwardingConfirmation, seededSenderList, validSenderList } from "./senders.js";
 import { codeInMail, gmailConfirmationLink } from "./code-extractor.js";
 import { sealForRecipient } from "./seal.js";
@@ -18,12 +18,17 @@ const CODE_LIFETIME_MS = 10 * 60 * 1000;
 export default {
   async email(message, env) {
     const allowedSenders = await (await inbox(env).fetch("https://inbox/senders")).json();
-    const senders = { envelopeFrom: message.from, headerFrom: message.headers.get("from") ?? "" };
+    const raw = await readRaw(message.raw);
+    const senders = {
+      envelopeFrom: message.from,
+      headerFrom: message.headers.get("from") ?? "",
+      authenticationResults: topmostAuthenticationResults(raw),
+    };
     if (!isAllowedSender(senders, allowedSenders)) {
       message.setReject("Sender not allowed");
       return;
     }
-    const mail = parseMail(await readRaw(message.raw));
+    const mail = parseMail(raw);
     const receivedAt = Date.now();
     const envelope = await sealForRecipient(
       {
@@ -61,8 +66,16 @@ export class OtpInbox extends DurableObject {
     return new Response("Not found", { status: 404 });
   }
 
+  // A new deploy carries the list the owner just entered: it replaces whatever an older deploy
+  // stored. Edits made through PUT /v1/senders then last until the next deploy.
   async allowedSenders() {
-    return (await this.ctx.storage.get("allowedSenders")) ?? seededSenderList(this.env.ALLOWED_SENDERS);
+    const seed = seededSenderList(this.env.ALLOWED_SENDERS);
+    const seedText = seed.join(",");
+    if ((await this.ctx.storage.get("seededFrom")) !== seedText) {
+      await this.ctx.storage.put({ allowedSenders: seed, seededFrom: seedText });
+      return seed;
+    }
+    return (await this.ctx.storage.get("allowedSenders")) ?? seed;
   }
 
   async replaceSenders(value) {

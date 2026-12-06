@@ -57,7 +57,11 @@ list (changeable any time in the app) are accepted.
 
 The extension never sees a code or a secret: it asks the app through Chrome native messaging,
 and the app copies the code itself. The app only answers its own signed helper, and the helper
-only answers a validly signed browser.
+only answers this extension, started by a validly signed browser.
+
+The first time you use it on a site, pick the account and tick "Use this account for … next
+time". After that, one click copies straight away. A guess from the account's name is only
+offered and never copied by itself, so a lookalike domain can't get a code without you picking it.
 
 ### R2 backup
 

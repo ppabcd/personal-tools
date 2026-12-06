@@ -4,14 +4,14 @@ import Security
 
 /// Who is on the other end, judged by code signature rather than by name or path.
 enum CodeSignature {
-    /// Team IDs of the browsers allowed to launch the native messaging host.
-    private static let browserTeams = [
-        "EQHXZ8M8AV", // Google Chrome
-        "KL8N8XSYF4", // Brave
-        "UBF8T346G9", // Microsoft Edge
-        "S6N382Y83G", // Arc
+    /// Each supported browser by its vendor's team and its own bundle identifiers: other apps from
+    /// the same vendor (an editor, an updater) are signed by the same team and must not pass.
+    private static let browsers: [(team: String, identifiers: [String])] = [
+        ("EQHXZ8M8AV", ["com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary"]),
+        ("KL8N8XSYF4", ["com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly"]),
+        ("UBF8T346G9", ["com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary"]),
+        ("S6N382Y83G", ["company.thebrowser.Browser"]),
     ]
-    private static let ancestorsChecked = 4
 
     /// True when the peer is this very app (the host mode of the same signed binary).
     static func isThisApp(auditToken: audit_token_t) -> Bool {
@@ -23,17 +23,16 @@ enum CodeSignature {
         return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
     }
 
-    /// True when one of the nearest ancestors of this process is a known, validly signed browser.
+    /// True when the process that started this one is a known, validly signed browser. Chromium
+    /// browsers start native hosts themselves, so only the direct parent is accepted.
     static func wasLaunchedByBrowser() -> Bool {
-        let requirements = browserTeams.compactMap { team in
-            requirement("anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"")
+        let requirements = browsers.compactMap { browser in
+            let identifiers = browser.identifiers.map { "identifier \"\($0)\"" }.joined(separator: " or ")
+            return requirement("anchor apple generic and certificate leaf[subject.OU] = \"\(browser.team)\" and (\(identifiers))")
         }
-        var pid = getppid()
-        for _ in 0..<ancestorsChecked where pid > 1 {
-            if let code = guestCode([kSecGuestAttributePid: pid]), satisfiesAny(code, requirements) { return true }
-            pid = parentPID(of: pid)
-        }
-        return false
+        let parent = getppid()
+        guard parent > 1, let code = guestCode([kSecGuestAttributePid: parent]) else { return false }
+        return satisfiesAny(code, requirements)
     }
 
     private static func satisfiesAny(_ code: SecCode, _ requirements: [SecRequirement]) -> Bool {
@@ -65,13 +64,5 @@ enum CodeSignature {
     private static func requirement(_ text: String) -> SecRequirement? {
         var requirement: SecRequirement?
         return SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess ? requirement : nil
-    }
-
-    private static func parentPID(of pid: pid_t) -> pid_t {
-        var process = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.size
-        var query: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&query, 4, &process, &size, nil, 0) == 0, size > 0 else { return 0 }
-        return process.kp_eproc.e_ppid
     }
 }
