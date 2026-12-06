@@ -18,6 +18,7 @@ final class CloudflareSetupSession: ObservableObject {
     /// Shown until the owner confirms they saved it; the app lock still guards the screen.
     @Published private(set) var recoveryKey: BackupKey?
 
+    private let keptToken = KeptCloudflareToken()
     private let feed: EmailCodeFeed
     private let backup: BackupService
     private let store: AccountStore
@@ -37,6 +38,7 @@ final class CloudflareSetupSession: ObservableObject {
         choices.includesBackup = preselection.backup && !backup.isConfigured
         choices.includesEmailCodes = preselection.emailCodes
         choices.configuredRelayDomain = feed.relayAddress?.split(separator: "@").last.map(String.init)
+        choices.keptTokenExpiresAt = keptToken.load()?.expiresAt
         isActive = true
     }
 
@@ -57,18 +59,48 @@ final class CloudflareSetupSession: ObservableObject {
         choices.apiToken = ""
     }
 
+    func forgetKeptToken() {
+        keptToken.forget()
+        choices.keptTokenExpiresAt = nil
+    }
+
     func setUpChosenFeatures() async {
         do {
             failure = nil
-            let setup = try choices.validated()
+            let setup = try tokenFilledChoices().validated()
+            try keepTokenIfAsked(setup.apiToken)
             forgetToken()
             plannedSteps = CloudflareSetupStep.allCases.filter(setup.includes)
             try await setUpEmailCodes(setup)
             try await setUpBackup(setup)
             if recoveryKey == nil { end() }
         } catch {
+            if Self.isRefusedToken(error) { forgetKeptToken() }
             failure = error
         }
+    }
+
+    /// A token Cloudflare refuses is no use to keep. Missing permissions or a wrong zone don't count.
+    private static func isRefusedToken(_ error: Error) -> Bool {
+        guard let apiError = error as? CloudflareAPIError else { return false }
+        let mentionsBadToken = apiError.messages.contains {
+            $0.localizedCaseInsensitiveContains("invalid") && $0.localizedCaseInsensitiveContains("token")
+        }
+        return apiError.statusCode == 401 || mentionsBadToken
+    }
+
+    private func tokenFilledChoices() -> CloudflareSetupChoices {
+        var filled = choices
+        if filled.apiToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let kept = keptToken.load() {
+            filled.apiToken = kept.token
+        }
+        return filled
+    }
+
+    private func keepTokenIfAsked(_ token: String) throws {
+        guard choices.keepsToken, !choices.apiToken.isEmpty else { return }
+        try keptToken.keep(token)
+        choices.keptTokenExpiresAt = keptToken.load()?.expiresAt
     }
 
     private func setUpEmailCodes(_ setup: ValidatedCloudflareSetup) async throws {

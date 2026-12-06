@@ -16,6 +16,10 @@ enum CloudflareSetupError: LocalizedError {
 /// with one token, or each on its own.
 struct CloudflareSetupChoices {
     var apiToken = ""
+    /// Keep the pasted token in the Keychain for a day (see KeptCloudflareToken).
+    var keepsToken = false
+    /// When a kept token is there, an empty field means "use it".
+    var keptTokenExpiresAt: Date?
     var includesBackup = false
     var bucket = R2BackupGuide.suggestedBucket
     var includesEmailCodes = false

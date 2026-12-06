@@ -79,7 +79,8 @@ Mac except as the **recovery key** you write down. Restore on a new Mac with the
   while the popover is open and unlocked.
 - Touch ID or Mac password lock; relocks after 5 idle minutes, on sleep, screen lock and user switch.
 - The popover is excluded from screenshots and screen sharing. Hardened runtime.
-- Cloudflare API tokens are used once during setup and never stored.
+- Cloudflare API tokens are used for setup and not stored, unless you tick "Keep on this Mac for 24 hours":
+  then the token stays in the login Keychain until that day ends, you press Forget, or Cloudflare refuses it.
 - A failed Keychain read blocks all writes, so a bad read can never wipe stored accounts.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).

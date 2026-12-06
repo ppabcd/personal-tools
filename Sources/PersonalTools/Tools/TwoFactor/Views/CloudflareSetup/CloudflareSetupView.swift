@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One Cloudflare API token, used once, sets up the R2 backup, email codes, or both.
+/// One Cloudflare API token (kept for a day only if the owner asks) sets up the R2 backup, email codes, or both.
 /// All state lives in CloudflareSetupSession, so closing the popover to use the browser loses nothing.
 struct CloudflareSetupView: View {
     @EnvironmentObject private var session: CloudflareSetupSession
@@ -48,6 +48,9 @@ struct CloudflareSetupView: View {
                 isEmailCodesConfigured: feed.state != .notConfigured
             )
             HStack {
+                if session.choices.keptTokenExpiresAt != nil {
+                    Button("Forget Kept Token", action: session.forgetKeptToken).controlSize(.small)
+                }
                 Spacer()
                 Button("Set Up", action: startSetup)
                     .keyboardShortcut(.defaultAction)

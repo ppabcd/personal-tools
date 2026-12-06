@@ -31,9 +31,18 @@ export function isGmailForwardingConfirmation({ envelopeFrom, headerFrom }) {
 }
 
 export function isAllowedSender(senders, allowedSenders) {
+  return senderRejection(senders, allowedSenders) === null;
+}
+
+/// Why mail is turned away, or null when it may pass. The two reasons are kept apart so the
+/// Email Routing activity log shows which check stopped it.
+export function senderRejection(senders, allowedSenders) {
   const envelopeSender = normalizeAddress(senders.envelopeFrom);
-  if (!envelopeSender || !isSenderAuthenticated(senders)) return false;
-  return allowedSenders.map(normalizeAddress).includes(envelopeSender) || isGmailForwardingConfirmation(senders);
+  const isListed = envelopeSender !== ""
+    && (allowedSenders.map(normalizeAddress).includes(envelopeSender) || isGmailForwardingConfirmation(senders));
+  if (!isListed) return "Sender not on the allowed list";
+  if (!isSenderAuthenticated(senders)) return "Sender authentication not confirmed";
+  return null;
 }
 
 // The envelope sender alone is whatever the sending server claims. Cloudflare's receiving server
@@ -41,18 +50,18 @@ export function isAllowedSender(senders, allowedSenders) {
 // the envelope domain must have passed one of them. Headers lower down could be written by anyone.
 // Without a Cloudflare result there is nothing trustworthy to check, so the allowlist alone decides.
 export function isSenderAuthenticated({ envelopeFrom, authenticationResults }) {
-  const topmost = authenticationResults ?? "";
-  const clauses = topmost.toLowerCase().split(";").map((clause) => clause.trim());
+  const clauses = (authenticationResults ?? "").toLowerCase().split(";").map((clause) => clause.trim());
   if (!clauses.slice(0, 2).some((clause) => clause === CLOUDFLARE_AUTHSERV_ID)) return true;
   const domain = normalizeAddress(envelopeFrom).split("@")[1];
   if (!domain) return false;
-  return clauses.some((clause) => passesFor(clause, "spf=pass", "smtp.mailfrom", domain)
-    || passesFor(clause, "dkim=pass", "header.d", domain) || passesFor(clause, "dkim=pass", "header.i", domain));
+  return clauses.some((clause) => (clause.startsWith("spf=pass") || clause.startsWith("dkim=pass"))
+    && domainsIn(clause).includes(domain));
 }
 
-function passesFor(clause, result, property, domain) {
-  if (!clause.startsWith(result)) return false;
-  const value = new RegExp(`\\b${property.replace(".", "\\.")}=([^\\s;]+)`).exec(clause)?.[1] ?? "";
-  const valueDomain = value.slice(value.lastIndexOf("@") + 1);
-  return valueDomain === domain;
+// Every domain the clause names: in smtp.mailfrom, header.d or header.i, and in the
+// "domain of …" comment, with any quotes or angle brackets around them removed.
+function domainsIn(clause) {
+  const values = [...clause.matchAll(/(?:smtp\.mailfrom|header\.[di]|domain of)[=\s]+["<]?([^\s;"<>()]+)/g)]
+    .map((match) => match[1]);
+  return values.map((value) => value.slice(value.lastIndexOf("@") + 1));
 }

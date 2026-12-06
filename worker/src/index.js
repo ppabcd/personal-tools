@@ -6,7 +6,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { bytesToLatin1, displaySender, parseMail, topmostAuthenticationResults } from "./mail.js";
-import { isAllowedSender, isGmailForwardingConfirmation, seededSenderList, validSenderList } from "./senders.js";
+import { isGmailForwardingConfirmation, senderRejection, seededSenderList, validSenderList } from "./senders.js";
 import { codeInMail, gmailConfirmationLink } from "./code-extractor.js";
 import { sealForRecipient } from "./seal.js";
 
@@ -24,8 +24,11 @@ export default {
       headerFrom: message.headers.get("from") ?? "",
       authenticationResults: topmostAuthenticationResults(raw),
     };
-    if (!isAllowedSender(senders, allowedSenders)) {
-      message.setReject("Sender not allowed");
+    const rejection = senderRejection(senders, allowedSenders);
+    if (rejection) {
+      // Seen only in the owner's own Worker logs; the result header holds addresses and IPs, no mail content.
+      if (rejection.includes("authentication")) console.log(rejection, senders.authenticationResults);
+      message.setReject(rejection);
       return;
     }
     const mail = parseMail(raw);
