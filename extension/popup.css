@@ -85,7 +85,7 @@ li button:focus-visible {
 #remember-row {
   display: flex;
   gap: 6px;
-  align-items: center;
+  align-items: flex-start;
   margin: 8px 4px 0;
   color: var(--muted);
   font-size: 12px;
@@ -93,4 +93,9 @@ li button:focus-visible {
 
 [hidden] {
   display: none !important;
+}
+
+#remember-row input {
+  margin: 1px 0 0;
+  flex: none;
 }
