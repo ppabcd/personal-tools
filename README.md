@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" alt="" width="128"></p>
+
 # Personal Tools
 
 A native macOS menu bar app for the small things you reach for all day: 2FA codes, OTPs from
@@ -83,6 +85,7 @@ Requires macOS 14+, Xcode command line tools (Swift 5.10+) and Node 20+ (for the
 ./build.sh install    # also installs to ~/Applications and launches it
 ./build.sh dmg        # also builds the DMG; notarizes it when a Developer ID and notary profile are set
 tools/render_screenshots.sh   # README screenshots from sample data -> docs/screenshots/
+swift tools/make_icons.swift  # app, menu bar-sized and extension icons from code
 ```
 
 The screenshots come from a debug-only render mode that fills every screen with made-up sample data

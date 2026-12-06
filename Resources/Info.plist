@@ -6,6 +6,8 @@
 	<string>Personal Tools</string>
 	<key>CFBundleExecutable</key>
 	<string>PersonalTools</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>id.rezajuliandri.personaltools</string>
 	<key>CFBundleName</key>

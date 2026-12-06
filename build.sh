@@ -21,6 +21,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/PersonalTools "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_icons.swift
 # The relay Worker the app deploys into the owner's Cloudflare account.
 mkdir -p "$APP/Contents/Resources/worker"
 cp worker/src/*.js "$APP/Contents/Resources/worker/"

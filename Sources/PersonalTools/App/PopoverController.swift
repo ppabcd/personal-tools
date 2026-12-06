@@ -3,7 +3,6 @@ import SwiftUI
 
 @MainActor
 final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
-    private static let idleSymbol = "lock.shield"
     private static let copiedSymbol = "checkmark.circle.fill"
     private static let copiedFeedbackDuration: TimeInterval = 1.2
 
@@ -41,9 +40,9 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
     }
 
     func showCopiedConfirmation() {
-        setStatusSymbol(Self.copiedSymbol)
+        statusItem.button?.image = NSImage(systemSymbolName: Self.copiedSymbol, accessibilityDescription: "Copied")
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.copiedFeedbackDuration) { [weak self] in
-            self?.setStatusSymbol(Self.idleSymbol)
+            self?.statusItem.button?.image = MenuBarIcon.keycap()
         }
     }
 
@@ -91,11 +90,7 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         button.target = self
         button.action = #selector(toggle)
-        setStatusSymbol(Self.idleSymbol)
-    }
-
-    private func setStatusSymbol(_ symbol: String) {
-        statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Personal Tools")
+        button.image = MenuBarIcon.keycap()
     }
 }
 
