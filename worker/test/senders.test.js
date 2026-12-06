@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SENDERS, isAllowedSender, seededSenderList, validSenderList } from "../src/senders.js";
+import { MAX_SENDERS, isAllowedSender, senderRejection, seededSenderList, validSenderList } from "../src/senders.js";
 
 test("sender lists are cleaned and deduplicated", () => {
   assert.deepEqual(validSenderList([" Alex@Gmail.com", "alex@gmail.com", "work@example.co.id"]),
@@ -57,4 +57,27 @@ test("a Cloudflare authentication result must vouch for the envelope domain", ()
   assert.equal(isAllowedSender(forwarded(spoofed), allowed), false);
   assert.equal(isAllowedSender(forwarded(lookalike), allowed), false);
   assert.equal(isAllowedSender(forwarded("other.example; spf=fail"), allowed), true, "only Cloudflare's own result counts");
+});
+
+test("Gmail forwards pass whichever way Cloudflare writes the SPF result", () => {
+  const allowed = ["nama@gmail.com"];
+  const envelopeFrom = "nama+caf_=otp=example.tech@gmail.com";
+  const forms = [
+    `i=2; mx.cloudflare.net; dkim=pass header.d=example.co.id; spf=pass smtp.mailfrom="${envelopeFrom}"`,
+    `mx.cloudflare.net; spf=pass smtp.mailfrom=<${envelopeFrom}>; dmarc=pass header.from=example.co.id`,
+    `mx.cloudflare.net; spf=pass (mx.cloudflare.net: domain of ${envelopeFrom} designates 209.85.1.1 as permitted sender) smtp.helo=mail-sor-f41.google.com`,
+    "mx.cloudflare.net; dkim=pass header.i=@gmail.com header.s=20230601; spf=neutral",
+  ];
+  for (const authenticationResults of forms) {
+    assert.equal(isAllowedSender({ envelopeFrom, headerFrom: "", authenticationResults }, allowed), true, authenticationResults);
+  }
+});
+
+test("the rejection says which check stopped the mail", () => {
+  const allowed = ["nama@gmail.com"];
+  const failed = "mx.cloudflare.net; spf=fail smtp.mailfrom=nama@gmail.com";
+  assert.equal(senderRejection({ envelopeFrom: "x@evil.test", headerFrom: "" }, allowed), "Sender not on the allowed list");
+  assert.equal(senderRejection({ envelopeFrom: "nama@gmail.com", headerFrom: "", authenticationResults: failed }, allowed),
+    "Sender authentication not confirmed");
+  assert.equal(senderRejection({ envelopeFrom: "nama@gmail.com", headerFrom: "" }, allowed), null);
 });
