@@ -13,7 +13,8 @@ struct LocalSocketError: LocalizedError {
 }
 
 /// A Unix domain socket in the per-user temporary folder (mode 0700, owned by this user).
-/// The server checks each peer's code signature before reading anything from it.
+/// Both ends check the other's code signature: the server before reading a request, the
+/// helper before sending the tab's address, so a stand-in listening on the path gets nothing.
 enum LocalSocket {
     private static let filename = "id.rezajuliandri.personaltools.browser.sock"
     private static let receiveTimeout = timeval(tv_sec: 30, tv_usec: 0)
@@ -41,8 +42,19 @@ enum LocalSocket {
             close(descriptor)
             throw LocalSocketError.last("connect")
         }
+        guard let token = peerAuditToken(of: descriptor), CodeSignature.isThisApp(auditToken: token) else {
+            close(descriptor)
+            throw LocalSocketError(operation: "verify Personal Tools", code: EPERM)
+        }
         limitWaiting(on: descriptor)
         return descriptor
+    }
+
+    /// Identifies the socket file now at `path`, so a stopping server only removes its own.
+    static func fileIdentity() -> (device: dev_t, inode: ino_t)? {
+        var fileStatus = stat()
+        guard lstat(path, &fileStatus) == 0 else { return nil }
+        return (fileStatus.st_dev, fileStatus.st_ino)
     }
 
     /// Replies wait on Touch ID, so the timeout is generous but finite.

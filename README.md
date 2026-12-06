@@ -73,11 +73,17 @@ offered and never copied by itself, so a lookalike domain can't get a code witho
 bucket. Accounts are encrypted on the Mac with AES-256-GCM before upload; the key never leaves the
 Mac except as the **recovery key** you write down. Restore on a new Mac with the bucket and that key.
 
+Each setup creates a new bucket token in Cloudflare; disconnecting only forgets it on this Mac.
+Revoke old "Personal Tools – 2FA backup" tokens under **My Profile → API Tokens** when you no
+longer need them. Deleting an account here doesn't remove it from the last ten backups: those copies
+age out as new backups are made.
+
 ## Security model
 
-- Secrets live only in the login Keychain (`WhenUnlockedThisDeviceOnly`) and are in memory only
-  while the popover is open and unlocked.
-- Touch ID or Mac password lock; relocks after 5 idle minutes, on sleep, screen lock and user switch.
+- Secrets live only in the login Keychain, in items this app created (other apps need your
+  permission to read them), and are in memory only while the popover is open and unlocked.
+- Touch ID or Mac password lock; relocks after 5 idle minutes, on sleep, screen saver, screen lock
+  and user switch. Turning the lock off needs Touch ID too, and the choice is kept in the Keychain.
 - The popover is excluded from screenshots and screen sharing. Hardened runtime.
 - Cloudflare API tokens are used for setup and not stored, unless you tick "Keep on this Mac for 24 hours":
   then the token stays in the login Keychain until that day ends, you press Forget, or Cloudflare refuses it.

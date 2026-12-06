@@ -9,6 +9,9 @@ node_modules/
 # Secrets never belong here: keys and tokens live in the Keychain.
 *.pem
 *.p12
+*.key
+# A packed extension or its signing key would let others ship an extension with our pinned ID.
+*.crx
 .env*
 
 # Personal signing identity, see signing.local.example

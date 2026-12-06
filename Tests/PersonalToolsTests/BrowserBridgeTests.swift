@@ -85,14 +85,14 @@ final class BrowserBridgeTests: XCTestCase {
 
     func testLockedAppAnswersNothing() async {
         let vault = MemoryVault(accounts: [account("Dicoding")])
-        let locked = BrowserBridge(vault: vault, ensureUnlocked: { false }, copyCode: { self.copied.append($0) })
+        let locked = BrowserBridge(vault: vault, ensureUnlocked: { _ in false }, copyCode: { self.copied.append($0) })
         let reply = await locked.reply(to: BrowserRequest(type: .codeForSite, url: "https://dicoding.com"))
         XCTAssertEqual(reply.status, .error)
         XCTAssertTrue(copied.isEmpty)
     }
 
     private func bridge(_ vault: MemoryVault) -> BrowserBridge {
-        BrowserBridge(vault: vault, ensureUnlocked: { true }, copyCode: { self.copied.append($0) })
+        BrowserBridge(vault: vault, ensureUnlocked: { _ in true }, copyCode: { self.copied.append($0) })
     }
 }
 

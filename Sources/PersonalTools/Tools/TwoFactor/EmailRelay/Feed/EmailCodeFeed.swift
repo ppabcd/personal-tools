@@ -22,6 +22,7 @@ final class EmailCodeFeed: ObservableObject {
     private static let tickInterval: TimeInterval = 25
     /// On reconnect the relay replays codes still pending; only genuinely new ones get a notification.
     private static let freshDeliveryWindow: TimeInterval = 60
+    private static let maximumListedCodes = 50
 
     @Published private(set) var codes: [EmailCode] = []
     @Published private(set) var state = ConnectionState.notConfigured
@@ -190,6 +191,8 @@ final class EmailCodeFeed: ObservableObject {
     private func add(_ emailCode: EmailCode) {
         guard !usedCodeIDs.contains(emailCode.id), !codes.contains(where: { $0.id == emailCode.id }) else { return }
         codes.insert(emailCode, at: 0)
+        // The Worker keeps at most this many too; the cap only matters if that limit were bypassed.
+        if codes.count > Self.maximumListedCodes { codes.removeLast(codes.count - Self.maximumListedCodes) }
         guard Date().timeIntervalSince(emailCode.receivedAt) < Self.freshDeliveryWindow else { return }
         notifier.announce(emailCode)
     }

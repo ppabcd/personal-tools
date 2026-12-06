@@ -14,7 +14,23 @@ final class EmailCodeCipherTests: XCTestCase {
 
     func testOpensWhatTheWorkerSealed() throws {
         let contents = try EmailCodeCipher.open(delivery().envelope, with: recipientKey())
-        XCTAssertEqual(contents, EmailCodeContents(sender: "Dicoding", subject: "Kode verifikasi", code: "482913"))
+        XCTAssertEqual(contents, EmailCodeContents(
+            sender: "Dicoding", subject: "Kode verifikasi", code: "482913", receivedAt: 1_765_000_000_000
+        ))
+    }
+
+    func testOuterTimesCannotKeepACodeListedLonger() throws {
+        let contents = try EmailCodeCipher.open(delivery().envelope, with: recipientKey())
+        let stretched = try JSONDecoder().decode(RelayDelivery.self, from: Data(workerSealedDelivery
+            .replacingOccurrences(of: "\"expiresAt\":1765000600000", with: "\"expiresAt\":9765000600000").utf8))
+        let emailCode = EmailCode(delivery: stretched, contents: contents)
+        XCTAssertEqual(emailCode.expiresAt, Date(timeIntervalSince1970: 1_765_000_600))
+    }
+
+    func testConfirmationLinksMustPointAtGoogleMailSettings() {
+        XCTAssertNotNil(EmailCode.confirmationLink(from: "https://mail.google.com/mail/vf-abc"))
+        XCTAssertNil(EmailCode.confirmationLink(from: "https://mail.google.com/a/other"))
+        XCTAssertNil(EmailCode.confirmationLink(from: "https://mail.google.com.evil.test/mail/x"))
     }
 
     func testAnotherMacCannotOpenIt() throws {

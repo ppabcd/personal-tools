@@ -31,6 +31,9 @@ struct AccountLabel: Equatable {
 struct OTPAccount: Codable, Identifiable, Hashable {
     static let defaultDigits = 6
     static let defaultPeriod = 30
+    static let supportedDigits = 6...8
+    /// Up to five minutes: longer periods exist only in malformed links, and a code would barely rotate.
+    static let supportedPeriods = 1...300
 
     var id = UUID()
     var issuer: String
@@ -84,6 +87,11 @@ extension OTPAccount {
         secret = try container.decode(Data.self, forKey: .secret)
         digits = try container.decode(Int.self, forKey: .digits)
         period = try container.decode(Int.self, forKey: .period)
+        // Codes are computed with 10^digits and divided by the period: values no import could
+        // produce (from a damaged backup, say) are refused here instead of trapping later.
+        guard Self.supportedDigits.contains(digits), period > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .period, in: container, debugDescription: "digits or period out of range")
+        }
         algorithm = try container.decode(OTPAlgorithm.self, forKey: .algorithm)
         websites = try container.decodeIfPresent([String].self, forKey: .websites) ?? []
     }

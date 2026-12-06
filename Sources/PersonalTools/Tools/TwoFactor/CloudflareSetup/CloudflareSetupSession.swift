@@ -49,6 +49,13 @@ final class CloudflareSetupSession: ObservableObject {
         recoveryKey = nil
     }
 
+    /// Called when the app locks: a recovery key still on screen goes with it (Show Recovery Key
+    /// brings it back after Touch ID).
+    func hideRecoveryKey() {
+        guard recoveryKey != nil else { return }
+        end()
+    }
+
     func backToForm() {
         plannedSteps = []
         currentStep = nil

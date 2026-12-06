@@ -10,6 +10,7 @@ final class BrowserRequestServer: @unchecked Sendable {
     private let stateLock = NSLock()
     private var listener: Int32 = -1
     private var isStopped = false
+    private var boundFile: (device: dev_t, inode: ino_t)?
 
     init(responder: @escaping Responder) {
         self.responder = responder
@@ -17,6 +18,7 @@ final class BrowserRequestServer: @unchecked Sendable {
 
     func start() throws {
         listener = try LocalSocket.listeningDescriptor()
+        boundFile = LocalSocket.fileIdentity()
         let thread = Thread { [weak self] in self?.acceptForever() }
         thread.name = "Browser request server"
         thread.start()
@@ -26,7 +28,11 @@ final class BrowserRequestServer: @unchecked Sendable {
     func stop() {
         stateLock.withLock { isStopped = true }
         close(listener)
-        unlink(LocalSocket.path)
+        // Another instance may have bound the path since; only our own socket file goes.
+        if let boundFile, let current = LocalSocket.fileIdentity(),
+           current.device == boundFile.device, current.inode == boundFile.inode {
+            unlink(LocalSocket.path)
+        }
     }
 
     private func acceptForever() {

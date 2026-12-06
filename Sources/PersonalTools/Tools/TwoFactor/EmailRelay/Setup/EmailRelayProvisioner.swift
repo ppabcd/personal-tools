@@ -80,7 +80,9 @@ struct EmailRelayProvisioner {
 
     private func findZone(named domain: String) async throws -> CloudflareZone {
         let zones = try await api.result(of: CloudflareRequest(path: "/zones?name=\(domain)"), as: [CloudflareZone].self)
-        guard let zone = zones.first else { throw EmailRelaySetupError.zoneNotFound(domain) }
+        guard let zone = zones.first(where: { $0.name == domain }) else { throw EmailRelaySetupError.zoneNotFound(domain) }
+        _ = try CloudflareAPI.checkedID(zone.id)
+        _ = try CloudflareAPI.checkedID(zone.account.id)
         return zone
     }
 
@@ -138,7 +140,8 @@ struct EmailRelayProvisioner {
         let account = try await api.result(of: CloudflareRequest(path: subdomainPath), as: WorkersSubdomain.self)
         let enablePath = "/accounts/\(accountID)/workers/scripts/\(Self.scriptName)/subdomain"
         _ = try await api.result(of: try .json("POST", enablePath, ["enabled": true]), as: IgnoredResult.self)
-        guard let url = URL(string: "https://\(Self.scriptName).\(account.subdomain).workers.dev") else {
+        let subdomain = try CloudflareAPI.checkedSubdomain(account.subdomain)
+        guard let url = URL(string: "https://\(Self.scriptName).\(subdomain).workers.dev") else {
             throw CloudflareAPIError(statusCode: 0, messages: ["Unexpected workers.dev subdomain."])
         }
         return url

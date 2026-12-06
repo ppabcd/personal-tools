@@ -12,6 +12,12 @@ if [ "${1:-}" = "signing" ]; then
   exec tools/configure_signing.sh "${2:-}"
 fi
 
+# A release is built only from committed source, so the DMG matches a commit others can check.
+if [ "${1:-}" = "dmg" ] && [ -n "$(git status --porcelain)" ]; then
+  echo "error: uncommitted changes; commit or stash them before building a release DMG" >&2
+  exit 1
+fi
+
 python3 tools/strict_check_swift.py
 (cd worker && node --test "test/*.test.js")
 swift test
@@ -25,6 +31,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
+# Which commit this build came from (with "-dirty" for local builds of uncommitted changes).
+SOURCE_COMMIT="$(git rev-parse HEAD)"
+if [ -n "$(git status --porcelain)" ]; then SOURCE_COMMIT="$SOURCE_COMMIT-dirty"; fi
+/usr/libexec/PlistBuddy -c "Add :PTSourceCommit string $SOURCE_COMMIT" "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_icons.swift
 # The relay Worker the app deploys into the owner's Cloudflare account.
 mkdir -p "$APP/Contents/Resources/worker"
@@ -37,7 +47,16 @@ cp -R extension "$APP/Contents/Resources/extension"
 # Without either, the app is signed ad-hoc. A stable identity keeps the Keychain trusting the app
 # across rebuilds. Hardened runtime either way: no code injection, no unsigned libraries.
 # ADHOC_SIGNING=1 ignores both, for public builds that shouldn't carry a personal certificate's name.
-[ -f signing.local ] && . ./signing.local
+# Read as KEY="value" lines, never run as shell: only these three keys are taken.
+if [ -f signing.local ]; then
+  while IFS='=' read -r key value; do
+    value="${value#\"}"
+    value="${value%\"}"
+    case "$key" in
+      SIGNING_TEAM_ID|DEVELOPMENT_IDENTITY|NOTARY_PROFILE) printf -v "$key" '%s' "$value" ;;
+    esac
+  done < <(grep -E '^(SIGNING_TEAM_ID|DEVELOPMENT_IDENTITY|NOTARY_PROFILE)=' signing.local)
+fi
 if [ "${ADHOC_SIGNING:-}" = "1" ]; then
   SIGNING_TEAM_ID=""
   DEVELOPMENT_IDENTITY=""
@@ -47,10 +66,10 @@ IDENTITIES=$(security find-identity -v -p codesigning)
 DEVELOPER_ID_HASH=""
 DEVELOPMENT_HASH=""
 if [ -n "${SIGNING_TEAM_ID:-}" ]; then
-  DEVELOPER_ID_HASH=$(echo "$IDENTITIES" | awk -v team="($SIGNING_TEAM_ID)" 'index($0, "Developer ID Application:") && index($0, team) {print $2; exit}')
+  DEVELOPER_ID_HASH=$(echo "$IDENTITIES" | awk -v team="($SIGNING_TEAM_ID)\"" 'index($0, "\"Developer ID Application:") && index($0, team) {print $2; exit}')
 fi
 if [ -n "${DEVELOPMENT_IDENTITY:-}" ]; then
-  DEVELOPMENT_HASH=$(echo "$IDENTITIES" | awk -v name="$DEVELOPMENT_IDENTITY" 'index($0, name) {print $2; exit}')
+  DEVELOPMENT_HASH=$(echo "$IDENTITIES" | awk -v name="\"$DEVELOPMENT_IDENTITY\"" 'index($0, name) {print $2; exit}')
 fi
 if [ -n "$DEVELOPER_ID_HASH" ]; then
   SIGNING_HASH="$DEVELOPER_ID_HASH"
@@ -104,5 +123,6 @@ if [ "${1:-}" = "dmg" ]; then
     echo "warning: no Developer ID certificate: other Macs will need Privacy & Security → Open Anyway"
   fi
   hdiutil verify "$DMG" >/dev/null
-  echo "Built $DMG ($(du -h "$DMG" | cut -f1))"
+  (cd dist && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
+  echo "Built $DMG ($(du -h "$DMG" | cut -f1)), checksum in $DMG.sha256"
 fi

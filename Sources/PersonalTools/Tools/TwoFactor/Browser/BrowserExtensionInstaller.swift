@@ -45,10 +45,12 @@ struct BrowserExtensionInstaller {
         }
     }
 
+    /// Also removes the copied extension, so nothing of it is left behind once it's turned off.
     func uninstall() {
         for folder in installedBrowserFolders() {
             try? files.removeItem(at: folder.appending(path: "NativeMessagingHosts/\(Self.hostName).json"))
         }
+        try? files.removeItem(at: extensionFolder)
     }
 
     /// A stable copy outside the app bundle, so reinstalling the app doesn't break the loaded extension.
@@ -61,8 +63,13 @@ struct BrowserExtensionInstaller {
         try files.copyItem(at: bundled, to: extensionFolder)
     }
 
+    /// Browsers start whatever path the manifest names. A copy running from the disk image or from
+    /// Gatekeeper's temporary translocation folder would leave a path that soon vanishes.
     private func hostManifest() throws -> Data {
         guard let executable = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+        guard !executable.hasPrefix("/Volumes/"), !executable.contains("/AppTranslocation/") else {
+            throw BrowserExtensionInstallError.notInApplications
+        }
         let manifest = HostManifest(path: executable, allowedOrigins: ["chrome-extension://\(Self.extensionID)/"])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
@@ -73,5 +80,13 @@ struct BrowserExtensionInstaller {
         Self.browserFolders
             .map { URL.applicationSupportDirectory.appending(path: $0, directoryHint: .isDirectory) }
             .filter { files.fileExists(atPath: $0.path) }
+    }
+}
+
+enum BrowserExtensionInstallError: LocalizedError {
+    case notInApplications
+
+    var errorDescription: String? {
+        "Move Personal Tools to your Applications folder and open it from there, then turn the extension on again."
     }
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bytesToLatin1, displaySender, normalizeAddress, parseMail, topmostAuthenticationResults } from "../src/mail.js";
+import { bytesToLatin1, displayable, displaySender, normalizeAddress, parseMail, topmostAuthenticationResults } from "../src/mail.js";
 import { codeInMail } from "../src/code-extractor.js";
 
 const latin1 = (text) => bytesToLatin1(new TextEncoder().encode(text));
@@ -40,7 +40,7 @@ test("folded headers and bare address sender", () => {
 
 test("Gmail forwarding envelope senders normalize to the account", () => {
   assert.equal(normalizeAddress("Alex.B+caf_=otp=example.com@gmail.com"), "alexb@gmail.com");
-  assert.equal(normalizeAddress("someone+tag@example.com"), "someone@example.com");
+  assert.equal(normalizeAddress("someone+tag@example.com"), "someone+tag@example.com", "tags are Gmail-only");
   assert.equal(normalizeAddress("some.one@example.com"), "some.one@example.com");
 });
 
@@ -98,4 +98,19 @@ test("addresses that aren't one plain local@domain normalize to nothing", () => 
   assert.equal(normalizeAddress("alex@gmail.com@evil.test"), "");
   assert.equal(normalizeAddress("\"alex@gmail.com\"@evil.test"), "");
   assert.equal(normalizeAddress("@gmail.com"), "");
+});
+
+test("display text loses control and bidi-override characters", () => {
+  assert.equal(displayable("Your code\u202Egnp.exe\r\nBcc: x"), "Your code gnp.exe  Bcc: x");
+});
+
+test("hostile HTML stays fast and doesn't throw", () => {
+  const raw = "From: a@x.co\r\nContent-Type: text/html\r\n\r\n"
+    + "<style".repeat(8000) + "<".repeat(20000) + "&#99999999; code 123456";
+  const started = Date.now();
+  const mail = parseMail(raw);
+  assert.match(mail.htmlText(), /123456|^\s*$/);
+  assert.ok(Date.now() - started < 1000);
+  const longFrom = "\"" + "a".repeat(50000);
+  assert.equal(typeof displaySender(longFrom), "string");
 });

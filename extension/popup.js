@@ -36,9 +36,16 @@ function ask(message) {
 
 function showReply(reply) {
   if (reply.status === "copied") return showCopied(reply.account);
-  if (reply.status === "choose") return offerAccounts(reply, "Several accounts match. Pick one:");
+  if (reply.status === "choose") return offerAccounts(reply, choosePrompt(reply));
   if (reply.status === "noMatch") return offerAccounts(reply, "No account matches this site yet. Pick one:");
   showStatus(reply.message ?? "Something went wrong.", "failure");
+}
+
+// A guess from the account name is never copied by itself: a lookalike domain could make the same guess.
+function choosePrompt(reply) {
+  return reply.accounts.length === 1
+    ? "Is this the account for this site? Click it to copy the code:"
+    : "Several accounts match. Pick one:";
 }
 
 function showCopied(account) {
