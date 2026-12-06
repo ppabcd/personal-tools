@@ -23,10 +23,11 @@ Everything that touches the cloud runs in **your own Cloudflare account**. There
 
 ## Install
 
-Download the DMG from Releases, open it and drag **PersonalTools** to **Applications**.
+Download the DMG from [the latest release](https://github.com/ppabcd/personal-tools/releases/latest), open it and drag **PersonalTools** to **Applications**.
 Open it from Applications, then press **⌥⌘2** (or click the menu bar icon).
 
 Builds that aren't notarized need a one-time **System Settings → Privacy & Security → Open Anyway**.
+Requires macOS 14 or later, on Apple silicon or Intel.
 
 ## Use
 
