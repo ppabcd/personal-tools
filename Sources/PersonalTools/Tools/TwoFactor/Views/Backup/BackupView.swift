@@ -88,7 +88,7 @@ struct BackupView: View {
             restoreLatest: restoreLatest,
             verifyRecoveryKey: { feedback = nil; mode = .verifyRecoveryKey },
             showRecoveryKey: showRecoveryKey,
-            disconnect: { attempt { try backup.disconnect() } }
+            disconnect: disconnect
         )
     }
 
@@ -98,15 +98,19 @@ struct BackupView: View {
         mode = .overview
     }
 
+    /// Setting up again reuses and shows the existing recovery key, so it needs the owner too.
     private func setUp(with credentials: R2Credentials) {
         attempt {
+            guard await confirmOwnerIfBackupExists(reason: "set up your 2FA backup again") else { return }
             let key = try await backup.setUp(with: try credentials.validated(), accounts: store.accounts)
             mode = .recoveryKey(key)
         }
     }
 
+    /// Restoring connects this Mac to the given bucket and key, replacing any it already has.
     private func restoreOntoThisMac(from form: RestoreBackupForm.Submission) {
         attempt {
+            guard await confirmOwnerIfBackupExists(reason: "replace your 2FA backup settings") else { return }
             let target = BackupTarget(
                 credentials: try form.credentials.validated(),
                 key: try BackupKey(recoveryText: form.recoveryText)
@@ -131,12 +135,26 @@ struct BackupView: View {
     /// The recovery key opens every backup, so seeing it asks for the owner again.
     private func showRecoveryKey() {
         attempt {
-            let isOwner = await popoverController.keepOpen(whileAwaiting: {
-                await appLock.confirmOwner(reason: "show your backup recovery key")
-            })
-            guard isOwner else { return }
+            guard await confirmOwner(reason: "show your backup recovery key") else { return }
             mode = .recoveryKey(try backup.recoveryKey())
         }
+    }
+
+    /// Stops the backups, so it asks for the owner like the other changes to the backup.
+    private func disconnect() {
+        attempt {
+            guard await confirmOwner(reason: "disconnect your 2FA backup") else { return }
+            try backup.disconnect()
+        }
+    }
+
+    private func confirmOwnerIfBackupExists(reason: String) async -> Bool {
+        guard backup.holdsBackupKeyOrConnection else { return true }
+        return await confirmOwner(reason: reason)
+    }
+
+    private func confirmOwner(reason: String) async -> Bool {
+        await popoverController.keepOpen(whileAwaiting: { await appLock.confirmOwner(reason: reason) })
     }
 
     private func report(_ outcome: ImportOutcome) {

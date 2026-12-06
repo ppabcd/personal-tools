@@ -13,10 +13,16 @@ enum NativeMessagingHost {
         arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true
     }
 
+    /// The browser already limits callers to the manifest's allowed origin; this checks it again
+    /// here so a stale or edited host manifest can't widen who may ask.
+    static func isFromOurExtension(_ arguments: [String]) -> Bool {
+        arguments.dropFirst().first == "chrome-extension://\(BrowserExtensionInstaller.extensionID)/"
+    }
+
     static func relayUntilBrowserCloses() -> Never {
         let input = FileHandle.standardInput
         let output = FileHandle.standardOutput
-        guard CodeSignature.wasLaunchedByBrowser() else {
+        guard isFromOurExtension(CommandLine.arguments), CodeSignature.wasLaunchedByBrowser() else {
             reply(failure: "Only a supported browser may use this.", to: output)
             exit(1)
         }

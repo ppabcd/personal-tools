@@ -58,9 +58,12 @@ struct BrowserBridge {
         }
     }
 
+    /// Copies straight away only for a site the owner remembered for one account. A guess from
+    /// the issuer name is offered instead: a lookalike domain could produce the same guess.
     private func codeForSite(_ site: String, among accounts: [OTPAccount]) -> BrowserReply {
-        let matches = SiteMatcher.accounts(for: site, in: accounts)
-        if matches.count == 1, let only = matches.first { return copied(only) }
+        let found = SiteMatcher.accounts(for: site, in: accounts)
+        let matches = found.accounts
+        if found.isRemembered, matches.count == 1, let only = matches.first { return copied(only) }
         let offered = matches.isEmpty ? accounts : matches
         return BrowserReply(
             status: matches.isEmpty ? .noMatch : .choose,

@@ -87,6 +87,38 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertNotNil(secrets.key)
     }
 
+    func testOldBackupRenamedAsNewestIsRefused() async throws {
+        let storage = InMemoryStorage()
+        let service = makeService(storage: storage, secrets: InMemorySecrets())
+        _ = try await service.setUp(with: credentials, accounts: accounts)
+        let oldBlob = try XCTUnwrap(storage.objects.values.first)
+        storage.objects[BackupService.objectPrefix + "backup-29991231T235959999Z.ptbackup"] = oldBlob
+        await XCTAssertThrowsErrorAsync(try await service.restoreLatest())
+    }
+
+    func testForeignNamesAreNeitherRestoredNorPruned() async throws {
+        let storage = InMemoryStorage()
+        let service = makeService(storage: storage, secrets: InMemorySecrets())
+        _ = try await service.setUp(with: credentials, accounts: accounts)
+        let foreignName = BackupService.objectPrefix + "zzz-notes.txt"
+        storage.objects[foreignName] = Data("not a backup".utf8)
+        let restored = try await service.restoreLatest()
+        XCTAssertEqual(restored, accounts)
+        await service.backUpNow(accounts)
+        XCTAssertNotNil(storage.objects[foreignName])
+    }
+
+    func testTheNewBackupSurvivesPruning() async throws {
+        let storage = InMemoryStorage()
+        let service = makeService(storage: storage, secrets: InMemorySecrets())
+        for year in 2990..<3000 {
+            storage.objects[BackupService.objectPrefix + "backup-\(year)0101T000000000Z.ptbackup"] = Data()
+        }
+        _ = try await service.setUp(with: credentials, accounts: accounts)
+        let ownBackups = storage.objects.keys.filter { !$0.contains("backup-29") }
+        XCTAssertEqual(ownBackups.count, 1)
+    }
+
     private func makeService(storage: InMemoryStorage, secrets: InMemorySecrets) -> BackupService {
         let preferences = UserDefaults(suiteName: "BackupServiceTests-\(UUID().uuidString)") ?? .standard
         return BackupService(secrets: secrets, makeStorage: { _ in storage }, preferences: preferences)

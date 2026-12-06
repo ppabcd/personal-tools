@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bytesToLatin1, displaySender, normalizeAddress, parseMail } from "../src/mail.js";
+import { bytesToLatin1, displaySender, normalizeAddress, parseMail, topmostAuthenticationResults } from "../src/mail.js";
 import { codeInMail } from "../src/code-extractor.js";
 
 const latin1 = (text) => bytesToLatin1(new TextEncoder().encode(text));
@@ -84,4 +84,18 @@ test("Gmail's link-only forwarding confirmation yields its link", async () => {
   assert.equal(codeInMail(mail), null);
   assert.equal(gmailConfirmationLink(mail), "https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc&x=1");
   assert.equal(gmailConfirmationLink({ plainText: "https://evil.test/mail/x", htmlSource: "" }), null);
+});
+
+test("only the topmost authentication result is read, unfolded", () => {
+  const raw = "ARC-Authentication-Results: i=2; mx.cloudflare.net;\r\n\tspf=pass smtp.mailfrom=a@x.co\r\n"
+    + "Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=forged@x.co\r\n\r\n"
+    + "Authentication-Results: in the body";
+  assert.equal(topmostAuthenticationResults(raw), "i=2; mx.cloudflare.net; spf=pass smtp.mailfrom=a@x.co");
+  assert.equal(topmostAuthenticationResults("From: a@x.co\r\n\r\nbody"), "");
+});
+
+test("addresses that aren't one plain local@domain normalize to nothing", () => {
+  assert.equal(normalizeAddress("alex@gmail.com@evil.test"), "");
+  assert.equal(normalizeAddress("\"alex@gmail.com\"@evil.test"), "");
+  assert.equal(normalizeAddress("@gmail.com"), "");
 });

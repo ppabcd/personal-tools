@@ -54,7 +54,8 @@ function offerAccounts(reply, prompt) {
   offeredAccounts = reply.accounts;
   elements.rememberSite.textContent = reply.site;
   elements.rememberRow.hidden = false;
-  elements.remember.checked = reply.status === "noMatch";
+  // Off by default: remembering is what later copies without asking, so it should be a deliberate tick.
+  elements.remember.checked = false;
   elements.search.hidden = offeredAccounts.length < 6;
   elements.search.oninput = () => listAccounts(elements.search.value);
   listAccounts("");
