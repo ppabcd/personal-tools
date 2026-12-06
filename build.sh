@@ -4,6 +4,7 @@
 #   ./build.sh install   -> also copy to ~/Applications and launch it
 #   ./build.sh dmg       -> also make dist/PersonalTools-<version>.dmg (drag to Applications)
 #   ./build.sh signing ["Your Name"] -> detect your certificates, write signing.local, stop
+#   ADHOC_SIGNING=1 ./build.sh dmg   -> public release build, signed without a personal identity
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -32,7 +33,12 @@ cp -R extension "$APP/Contents/Resources/extension"
 #   DEVELOPMENT_IDENTITY   e.g. "Apple Development: Your Name", for local builds
 # Without either, the app is signed ad-hoc. A stable identity keeps the Keychain trusting the app
 # across rebuilds. Hardened runtime either way: no code injection, no unsigned libraries.
+# ADHOC_SIGNING=1 ignores both, for public builds that shouldn't carry a personal certificate's name.
 [ -f signing.local ] && . ./signing.local
+if [ "${ADHOC_SIGNING:-}" = "1" ]; then
+  SIGNING_TEAM_ID=""
+  DEVELOPMENT_IDENTITY=""
+fi
 ENTITLEMENTS="Resources/PersonalTools.entitlements"
 IDENTITIES=$(security find-identity -v -p codesigning)
 DEVELOPER_ID_HASH=""
