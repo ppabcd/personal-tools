@@ -58,6 +58,26 @@ struct EmailRelayProvisioner {
         )
     }
 
+    /// Brings an existing relay's Worker up to this app's version. The address, routing rule,
+    /// keys and stored codes stay; only the code and the sender seed are uploaded again.
+    func update(
+        _ config: EmailRelayConfig,
+        allowedSenders: [String],
+        onStep: @MainActor (CloudflareSetupStep) -> Void
+    ) async throws {
+        guard let domain = config.relayAddress.split(separator: "@").last.map(String.init) else {
+            throw EmailRelaySetupError.relayNotSetUp
+        }
+        await onStep(.findZone)
+        let zone = try await findZone(named: domain)
+        await onStep(.deployWorker)
+        let keys = RelayKeys(
+            privateKey: try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: config.privateKeyRaw),
+            deviceToken: config.deviceToken
+        )
+        try await deployWorker(in: zone.account.id, keys: keys, allowedSenders: allowedSenders)
+    }
+
     private func findZone(named domain: String) async throws -> CloudflareZone {
         let zones = try await api.result(of: CloudflareRequest(path: "/zones?name=\(domain)"), as: [CloudflareZone].self)
         guard let zone = zones.first else { throw EmailRelaySetupError.zoneNotFound(domain) }

@@ -50,6 +50,10 @@ The Worker extracts the code, encrypts it to this Mac's public key (X25519 + AES
 over a WebSocket. The email itself is never stored, and codes expire after 10 minutes. Only senders you
 list (changeable any time in the app) are accepted.
 
+When an app update carries a newer Worker, the Email tab shows **Update relay**. Updating needs only a
+new API token: the address, key and sender list stay as they are. Choose **Start over** in the same
+screen to change the domain or address.
+
 ### Browser extension
 
 **Settings → Browser Extension…**, turn it on, then load the folder it shows into Chrome

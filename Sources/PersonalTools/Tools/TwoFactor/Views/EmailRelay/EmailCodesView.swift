@@ -42,6 +42,12 @@ struct EmailCodesView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
+            if RelayWorkerVersion.isUpdateAvailable() {
+                Button("Update relay", action: beginSetup)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .help("This app carries a newer relay Worker. Updating needs only a Cloudflare API token.")
+            }
             Button { screen = .connection } label: { Image(systemName: "gearshape") }
                 .buttonStyle(.borderless)
                 .help("Relay settings and Gmail instructions")
@@ -74,7 +80,7 @@ struct EmailCodesView: View {
     }
 
     private func beginSetup() {
-        cloudflareSetup.begin(.init(backup: true, emailCodes: true))
+        cloudflareSetup.begin(.init(backup: feed.state == .notConfigured, emailCodes: true))
     }
 
     private func copy(_ emailCode: EmailCode) {

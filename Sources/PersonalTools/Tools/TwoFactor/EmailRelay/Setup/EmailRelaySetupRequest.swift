@@ -7,6 +7,7 @@ enum EmailRelaySetupError: LocalizedError {
     case noSenders
     case zoneNotFound(String)
     case workerFilesMissing
+    case relayNotSetUp
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +17,7 @@ enum EmailRelaySetupError: LocalizedError {
         case .noSenders: "Add at least one address you'll forward from."
         case .zoneNotFound(let domain): "\(domain) isn't in that Cloudflare account, or the token can't read it."
         case .workerFilesMissing: "The relay's Worker files are missing from the app. Build it with ./build.sh."
+        case .relayNotSetUp: "This Mac has no relay to update. Choose Start over to set one up."
         }
     }
 }

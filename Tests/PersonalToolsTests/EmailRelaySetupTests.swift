@@ -105,3 +105,34 @@ final class EmailRelaySetupTests: XCTestCase {
         XCTAssertEqual(Data(base64Encoded: keys.publicKeyBase64)?.count, 32)
     }
 }
+
+final class RelayUpdateChoicesTests: XCTestCase {
+    func testUpdatingAnExistingRelayNeedsOnlyTheToken() throws {
+        var choices = CloudflareSetupChoices()
+        choices.apiToken = " token "
+        choices.includesEmailCodes = true
+        choices.configuredRelayDomain = "example.com"
+        let setup = try choices.validated()
+        XCTAssertTrue(setup.updatesEmailCodes)
+        XCTAssertNil(setup.emailCodes)
+        XCTAssertEqual(choices.scope.emailCodesDomain, "example.com")
+        XCTAssertEqual(CloudflareSetupStep.allCases.filter(setup.includes), [.findZone, .deployWorker])
+    }
+
+    func testStartingOverAsksForEverythingAgain() {
+        var choices = CloudflareSetupChoices()
+        choices.apiToken = "token"
+        choices.includesEmailCodes = true
+        choices.configuredRelayDomain = "example.com"
+        choices.startsEmailCodesOver = true
+        XCTAssertFalse(choices.updatesEmailCodes)
+        XCTAssertThrowsError(try choices.validated())
+    }
+
+    func testWorkerFingerprintFollowsTheCode() {
+        let modules = [WorkerModule(filename: "index.js", source: Data("a".utf8))]
+        let changed = [WorkerModule(filename: "index.js", source: Data("b".utf8))]
+        XCTAssertEqual(RelayWorkerVersion.fingerprint(of: modules), RelayWorkerVersion.fingerprint(of: modules))
+        XCTAssertNotEqual(RelayWorkerVersion.fingerprint(of: modules), RelayWorkerVersion.fingerprint(of: changed))
+    }
+}
