@@ -41,6 +41,9 @@ test("folded headers and bare address sender", () => {
 test("Gmail forwarding envelope senders normalize to the account", () => {
   assert.equal(normalizeAddress("Alex.B+caf_=otp=example.com@gmail.com"), "alexb@gmail.com");
   assert.equal(normalizeAddress("someone+tag@example.com"), "someone+tag@example.com", "tags are Gmail-only");
+  assert.equal(normalizeAddress("someone+caf_=otp=relay.example@example.com"), "someone@example.com",
+    "Google Workspace forwards carry the same forwarding tag");
+  assert.equal(normalizeAddress("some.one+caf_=otp=relay.example@example.com"), "some.one@example.com");
   assert.equal(normalizeAddress("some.one@example.com"), "some.one@example.com");
 });
 
