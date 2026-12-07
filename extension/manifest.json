@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Personal Tools 2FA",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Copies the 2FA code for the site you're on from the Personal Tools Mac app.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5TtVqhhFWy6ikU2QDcPpZxGo3IduUE9K+e7U7KniuQTAVFlxmSCoq65xHHfGhc5JX28aGVTcni7xvZ/Qs47EIXtUXnKnqRiGtqumZ0B8bicJVhW1+5pvchC0rNe6Gyfb7zrsX9+TUIqBVPlV2hxij7H4FUs61BplwZ2d1hCL+2dwcKG99DKq2PGfuySq2AWw8JGUQUbhj+p5LjsGztKMH9SYpsvTIj1vMfkmVDNvTc/1uhbDZ4N8RrJRw3HpWbqn5YjJjrx2LHBIJNuSRzPoPJc5thXUAzdkxIR6/T9cM49tbpfLJxIAfmmAlcz3vMDFXgTG24wewzFm8d1ZHRQTCwIDAQAB",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
