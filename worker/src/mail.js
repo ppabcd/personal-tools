@@ -56,9 +56,11 @@ export function normalizeAddress(address) {
   const parts = address.trim().toLowerCase().split("@");
   if (parts.length !== 2 || parts.some((part) => part === "" || /["\\\s]/.test(part))) return "";
   const [localPart, domain] = parts;
+  // Google adds "+caf_=…" when it forwards, for Gmail and Google Workspace domains alike.
+  const forwarder = localPart.split("+caf_=")[0];
   const isGmail = domain === "gmail.com" || domain === "googlemail.com";
-  // Only Gmail's own rules: elsewhere a +tag or a dot may name a different mailbox.
-  return isGmail ? `${localPart.split("+")[0].replaceAll(".", "")}@${domain}` : `${localPart}@${domain}`;
+  // Other +tags and dots are folded only for Gmail: elsewhere they may name a different mailbox.
+  return isGmail ? `${forwarder.split("+")[0].replaceAll(".", "")}@${domain}` : `${forwarder}@${domain}`;
 }
 
 // The first (ARC-)Authentication-Results header, unfolded: the one the receiving server added last.

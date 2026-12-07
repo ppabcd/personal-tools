@@ -81,3 +81,9 @@ test("the rejection says which check stopped the mail", () => {
     "Sender authentication not confirmed");
   assert.equal(senderRejection({ envelopeFrom: "nama@gmail.com", headerFrom: "" }, allowed), null);
 });
+
+test("a Google Workspace forward matches its listed address", () => {
+  const forwarded = { envelopeFrom: "someone+caf_=otp=relay.example@example.com", headerFrom: "Site <no@site.test>" };
+  assert.equal(isAllowedSender(forwarded, ["someone@example.com"]), true);
+  assert.equal(isAllowedSender({ envelopeFrom: "someone+other@example.com", headerFrom: "" }, ["someone@example.com"]), false);
+});
