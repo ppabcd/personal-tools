@@ -88,7 +88,7 @@ final class CloudflareSetupSession: ObservableObject {
     }
 
     /// A token Cloudflare refuses is no use to keep. Missing permissions or a wrong zone don't count.
-    private static func isRefusedToken(_ error: Error) -> Bool {
+    static func isRefusedToken(_ error: Error) -> Bool {
         guard let apiError = error as? CloudflareAPIError else { return false }
         let mentionsBadToken = apiError.messages.contains {
             $0.localizedCaseInsensitiveContains("invalid") && $0.localizedCaseInsensitiveContains("token")

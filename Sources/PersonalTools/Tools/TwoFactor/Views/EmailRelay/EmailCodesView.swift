@@ -10,6 +10,7 @@ struct EmailCodesView: View {
     @EnvironmentObject private var feed: EmailCodeFeed
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var cloudflareSetup: CloudflareSetupSession
+    @EnvironmentObject private var relayUpdates: RelayAutoUpdater
     @State private var screen = Screen.codes
 
     var body: some View {
@@ -42,7 +43,9 @@ struct EmailCodesView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
-            if RelayWorkerVersion.isUpdateAvailable() {
+            if relayUpdates.isUpdating {
+                ProgressView().controlSize(.mini).help("Updating the relay Worker…")
+            } else if relayUpdates.isWorkerOutdated {
                 Button("Update relay", action: beginSetup)
                     .buttonStyle(.borderless)
                     .font(.caption)
@@ -132,8 +135,8 @@ private struct EmailRelayIntroView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Email codes").font(.headline)
             Text("Forward OTP emails from Gmail to an address on your own Cloudflare domain. "
-                 + "A Worker in your account picks out the code and sends it here, encrypted so only this Mac "
-                 + "can read it. The email itself isn't kept, and codes vanish after 10 minutes.")
+                 + "A Worker in your account passes each email here, encrypted so only this Mac can read it, "
+                 + "and this Mac picks out the code. Nothing readable is kept, and codes vanish after 10 minutes.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

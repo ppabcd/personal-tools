@@ -19,6 +19,26 @@ final class EmailCodeCipherTests: XCTestCase {
         ))
     }
 
+    /// Sealed by the v2 Worker: the whole email, deflated; the Mac finds the code itself.
+    private let workerSealedMail = """
+    {"id":"d2","receivedAt":1765000000000,"expiresAt":1765000600000,"envelope":{"v":2,
+    "epk":"mkAm7H8rCMzVLQeJOi0vsUByhIOS1yTrYsh4SqNtTis=","nonce":"njuC2TNLLWTIN1m+",
+    "ct":"2swsnnt3VjoOrLBSCaZllHVAuHNymBvx/l1QesGGwfGLhFPTPXzMXoCtp8P4cbQgZ41CJEMMwM+P4xcgfodl+Xl6mgNqebtoMI3ObgFCRDQ1S4zo0KBt1OzVGa+/oM0GCYGje/TWiYIgny5a4Y3KtlfIg9X2HTF3ZywMWBBqPFrfsyaMczZssEqRoQ0iSlowTLIUxp2vMjjBCGkujPD7hQAt1WVwURXgwCfLP3l+o53RLP6d8tWvpfuemZlmS6IHbuVud4YVBeOyCVn74Tg75PfLNBtQdpe1P2IIt7Nhf6n3WTdlfavmKuwfz3g34EjrPt6D3ASYVBamRK5fvRz/SkFoYIIm5bL6ZfjQMr9NCPur4XnHg//xu0LeURCWgT9D4ug="}}
+    """
+
+    func testReadsTheWholeEmailTheV2WorkerSealed() throws {
+        let delivery = try JSONDecoder().decode(RelayDelivery.self, from: Data(workerSealedMail.utf8))
+        let contents = try EmailCodeCipher.open(delivery.envelope, with: recipientKey())
+        XCTAssertEqual(contents, EmailCodeContents(
+            sender: "Dicoding Indonesia", subject: "Kode verifikasi", code: "482913", receivedAt: 1_765_000_000_000
+        ))
+    }
+
+    func testInflateRefusesGarbage() {
+        XCTAssertThrowsError(try EmailCodeCipher.inflate(Data()))
+        XCTAssertThrowsError(try EmailCodeCipher.inflate(Data([0xFF, 0xFF, 0xFF])))
+    }
+
     func testOuterTimesCannotKeepACodeListedLonger() throws {
         let contents = try EmailCodeCipher.open(delivery().envelope, with: recipientKey())
         let stretched = try JSONDecoder().decode(RelayDelivery.self, from: Data(workerSealedDelivery

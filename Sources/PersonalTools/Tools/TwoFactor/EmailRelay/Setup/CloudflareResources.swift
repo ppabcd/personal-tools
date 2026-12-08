@@ -85,7 +85,7 @@ struct WorkerModule {
 }
 
 enum BundledWorker {
-    private static let filenames = ["index.js", "mail.js", "senders.js", "code-extractor.js", "seal.js"]
+    static let filenames = ["index.js", "mail.js", "senders.js", "seal.js"]
 
     /// build.sh copies worker/src into the app's Resources/worker folder.
     static func modules() throws -> [WorkerModule] {

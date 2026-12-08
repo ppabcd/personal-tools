@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { base64ToBytes, bytesToBase64, sealForRecipient } from "../src/seal.js";
 
-const INFO = new TextEncoder().encode("personal-tools email-otp v1");
+const INFO = new TextEncoder().encode("personal-tools email-otp v2");
 
 // Mirrors what the Mac does with CryptoKit, so a format change on either side fails here first.
 async function openAsRecipient(envelope, recipientKeys) {
@@ -18,17 +18,29 @@ async function openAsRecipient(envelope, recipientKeys) {
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: base64ToBytes(envelope.nonce), additionalData: INFO }, key, base64ToBytes(envelope.ct),
   );
-  return JSON.parse(new TextDecoder().decode(plaintext));
+  const inflated = new Blob([plaintext]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(new TextDecoder().decode(await new Response(inflated).arrayBuffer()));
 }
 
 test("sealed payload opens with the recipient key only", async () => {
   const recipient = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
   const publicKey = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("raw", recipient.publicKey)));
-  const payload = { sender: "Dicoding", subject: "Kode", code: "482913", receivedAt: 1 };
+  const raw = "From: Dicoding <noreply@dicoding.com>\r\nSubject: Kode\r\n\r\nKode kamu 482913 \u00e9\u00ff";
+  const payload = { raw, confirmation: false, receivedAt: 1 };
   const envelope = await sealForRecipient(payload, publicKey);
+  assert.equal(envelope.v, 2);
   assert.deepEqual(await openAsRecipient(envelope, recipient), payload);
   assert.doesNotMatch(JSON.stringify(envelope), /482913|Dicoding/);
 
   const stranger = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
   await assert.rejects(openAsRecipient(envelope, stranger));
+});
+
+test("a full-size email seals without overflowing", async () => {
+  const recipient = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const publicKey = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("raw", recipient.publicKey)));
+  const raw = Array.from({ length: 64 * 1024 }, (_, index) => String.fromCharCode((index * 7919) % 256)).join("");
+  const envelope = await sealForRecipient({ raw, confirmation: false, receivedAt: 1 }, publicKey);
+  assert.equal((await openAsRecipient(envelope, recipient)).raw, raw);
+  assert.ok(envelope.ct.length < 512 * 1024);
 });
