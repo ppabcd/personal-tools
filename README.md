@@ -78,6 +78,16 @@ Revoke old "Personal Tools – 2FA backup" tokens under **My Profile → API Tok
 longer need them. Deleting an account here doesn't remove it from the last ten backups: those copies
 age out as new backups are made.
 
+## Updates
+
+Personal Tools checks GitHub for a new release at launch and once a day, and tells you with a
+notification. Nothing is installed until you choose **Install** (in the notification or the ⚙️ menu).
+The download is installed only if it carries a valid signature from the project's release key, whose
+public half is built into the app: a file swapped on GitHub or in transit is refused. The check
+sends only an anonymous request to GitHub's API.
+
+After an update, the relay Worker is updated separately with **Update relay** in the Email tab.
+
 ## Security model
 
 - Secrets live only in the login Keychain, in items this app created (other apps need your

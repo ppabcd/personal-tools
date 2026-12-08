@@ -5,6 +5,8 @@ import UserNotifications
 @MainActor
 final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let categoryID = "personal-tools.email-code"
+    nonisolated private static let updateCategoryID = "personal-tools.update"
+    nonisolated private static let installActionID = "install-update"
     private static let copyActionID = "copy-code"
     nonisolated private static let codeKey = "code"
     nonisolated private static let linkKey = "link"
@@ -12,12 +14,16 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     /// Called with the code's ID after it was copied (or its link opened) from a notification.
     var onUsed: ((String) -> Void)?
+    /// Called when the owner picks "Install" on an update notification.
+    var onInstallUpdate: (() -> Void)?
 
     override init() {
         super.init()
         center.delegate = self
         let copyAction = UNNotificationAction(identifier: Self.copyActionID, title: "Copy Code")
+        let installAction = UNNotificationAction(identifier: Self.installActionID, title: "Install")
         center.setNotificationCategories([
+            UNNotificationCategory(identifier: Self.updateCategoryID, actions: [installAction], intentIdentifiers: []),
             // When previews are hidden (on the lock screen, by default), show this instead of the code.
             UNNotificationCategory(
                 identifier: Self.categoryID, actions: [copyAction], intentIdentifiers: [],
@@ -47,6 +53,14 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: emailCode.id, content: content, trigger: nil))
     }
 
+    func announceUpdate(to version: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Personal Tools \(version) is available"
+        content.body = "Choose Install, or open Settings in Personal Tools to see what's new."
+        content.categoryIdentifier = Self.updateCategoryID
+        center.add(UNNotificationRequest(identifier: "update-\(version)", content: content, trigger: nil))
+    }
+
     private func body(for emailCode: EmailCode) -> String {
         if let readable = emailCode.readableCode { return "\(readable)  ·  Click to copy" }
         if emailCode.confirmationLink != nil { return "Click to open the confirmation link." }
@@ -63,6 +77,11 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if response.notification.request.content.categoryIdentifier == Self.updateCategoryID {
+            let chosenInstall = response.actionIdentifier == Self.installActionID
+            Task { @MainActor in if chosenInstall { self.onInstallUpdate?() } }
+            return completionHandler()
+        }
         let payload = response.notification.request.content.userInfo
         let code = payload[Self.codeKey] as? String
         let link = EmailCode.confirmationLink(from: payload[Self.linkKey] as? String)

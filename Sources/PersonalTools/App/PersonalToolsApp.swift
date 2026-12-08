@@ -40,7 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let backupService = BackupService(secrets: KeychainBackupSecrets(), makeStorage: { R2Client(credentials: $0) })
         let vault = BackingUpAccountVault(wrapped: KeychainAccountVault(), onSaved: backupService.scheduleBackup(of:))
         // Runs while the popover is closed and the app is locked: codes have to arrive as notifications.
-        let emailCodeFeed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: CodeNotifier())
+        let notifier = CodeNotifier()
+        let emailCodeFeed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: notifier)
         emailCodeFeed.start()
         let accountStore = AccountStore(vault: vault)
         let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(emailCodeFeed)
                 .environmentObject(cloudflareSetup)
                 .environmentObject(browserIntegration)
+                .environmentObject(startUpdates(announcingWith: notifier))
         )
         registerOpenShortcut(toggling: popoverController)
         self.popoverController = popoverController
@@ -75,6 +77,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 popover.showCopiedConfirmation()
             }
         )
+    }
+
+    /// Offers new releases through a notification and the settings menu; installs only on request.
+    private func startUpdates(announcingWith notifier: CodeNotifier) -> AppUpdater {
+        let updater = AppUpdater()
+        updater.onFound = { notifier.announceUpdate(to: $0.version.description) }
+        notifier.onInstallUpdate = { [weak updater] in updater?.installAvailable() }
+        updater.startChecking()
+        return updater
     }
 
     private func registerOpenShortcut(toggling popoverController: PopoverController) {

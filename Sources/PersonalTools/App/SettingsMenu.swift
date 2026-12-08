@@ -6,6 +6,7 @@ struct SettingsMenu: View {
 
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var appLock: AppLock
+    @EnvironmentObject private var updater: AppUpdater
 
     var body: some View {
         Menu {
@@ -17,6 +18,7 @@ struct SettingsMenu: View {
             Toggle("Open at Login", isOn: launchAtLoginBinding)
             Text("Open with \(HotKeyShortcut.openPopover.displayText)")
             Divider()
+            updateItems
             Button("Quit Personal Tools") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
@@ -25,6 +27,20 @@ struct SettingsMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+    }
+
+    @ViewBuilder
+    private var updateItems: some View {
+        if let release = updater.available {
+            Button(updater.status == .installing ? "Installing \(release.version)…" : "Install Update \(release.version)",
+                   action: updater.installAvailable)
+                .disabled(updater.status == .installing)
+            Button("What's New in \(release.version)", action: updater.openReleaseNotes)
+        } else {
+            Button("Check for Updates") { Task { await updater.checkNow() } }
+        }
+        if case .failed(let message) = updater.status { Text(message) }
+        Divider()
     }
 
     private var lockRequirementBinding: Binding<Bool> {

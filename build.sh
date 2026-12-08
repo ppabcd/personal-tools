@@ -124,5 +124,15 @@ if [ "${1:-}" = "dmg" ]; then
   fi
   hdiutil verify "$DMG" >/dev/null
   (cd dist && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
+  # The in-app updater installs only DMGs signed with the key whose public half the app carries.
+  RELEASE_KEY=$(swift tools/release_signing.swift public-key 2>/dev/null || true)
+  if [ -z "$RELEASE_KEY" ]; then
+    echo "warning: no release signing key on this Mac: the updater won't offer this DMG"
+  elif ! grep -qF "\"$RELEASE_KEY\"" Sources/PersonalTools/Platform/Updates/ReleaseSigningKey.swift; then
+    echo "error: this Mac's release signing key doesn't match ReleaseSigningKey.swift" >&2
+    exit 1
+  else
+    swift tools/release_signing.swift sign "$DMG"
+  fi
   echo "Built $DMG ($(du -h "$DMG" | cut -f1)), checksum in $DMG.sha256"
 fi
