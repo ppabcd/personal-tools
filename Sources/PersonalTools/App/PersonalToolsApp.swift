@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let cloudflareSetup = CloudflareSetupSession(feed: emailCodeFeed, backup: backupService, store: accountStore)
         lockObservation = appLock.$isLocked.filter { $0 }.sink { _ in cloudflareSetup.hideRecoveryKey() }
         popoverController.showContent(
-            RootView()
+            RootView(initialTool: Self.startingTool)
                 .environmentObject(popoverController)
                 .environmentObject(appLock)
                 .environmentObject(accountStore)
@@ -72,15 +72,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return relayUpdates
     }
 
+    /// A receipt simulation opens on the Money tab, so the 2FA tab doesn't read the Keychain.
+    private static var startingTool: Tool {
+        #if DEBUG
+        if !ReceiptSimulation.requestedFiles(in: CommandLine.arguments).isEmpty { return .transactions }
+        #endif
+        return .twoFactor
+    }
+
     /// Bank receipts are recorded as they arrive, also while the app is locked or the tab is closed.
     private func startFeed(_ feed: EmailCodeFeed) -> TransactionLedger {
-        let ledger = TransactionLedger(vault: EncryptedFileTransactionVault(file: EncryptedFileTransactionVault.standardFile))
+        var vault: TransactionVault = EncryptedFileTransactionVault(file: EncryptedFileTransactionVault.standardFile)
+        #if DEBUG
+        let simulated = ReceiptSimulation.requestedFiles(in: CommandLine.arguments)
+        if !simulated.isEmpty { vault = ReceiptSimulation.sandboxVault() }
+        #endif
+        let ledger = TransactionLedger(vault: vault)
         let inbox = TransactionInbox(ledger: ledger)
         feed.onTransactionDelivery = { inbox.receive($0, relay: $1) }
-        feed.start()
         #if DEBUG
-        ReceiptSimulation.deliver(ReceiptSimulation.requestedFiles(in: CommandLine.arguments), to: ledger)
+        // A simulation stays off the relay: no Keychain prompt, no competing with the installed app.
+        guard simulated.isEmpty else {
+            ReceiptSimulation.deliver(simulated, to: ledger)
+            return ledger
+        }
         #endif
+        feed.start()
         return ledger
     }
 

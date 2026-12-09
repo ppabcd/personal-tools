@@ -17,12 +17,6 @@ struct TransactionsView: View {
         switch screen {
         case .banks:
             TransactionBanksView(onClose: { screen = .list })
-        case .list where feed.state == .notConfigured:
-            StatusMessageView(
-                symbol: "creditcard",
-                message: "Bank receipts arrive through the Email relay. Set it up in the Email tab first.",
-                action: nil
-            )
         case .list:
             list
                 .onAppear(perform: ledger.reload)
@@ -58,7 +52,20 @@ struct TransactionsView: View {
         .padding(.vertical, 6)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
+        if feed.state == .notConfigured {
+            StatusMessageView(
+                symbol: "creditcard",
+                message: "Bank receipts arrive through the Email relay. Set it up in the Email tab first.",
+                action: nil
+            )
+        } else {
+            chooseBanksPrompt
+        }
+    }
+
+    private var chooseBanksPrompt: some View {
         StatusMessageView(
             symbol: "tray",
             message: "No transactions yet. Choose your banks, then import the Gmail filter that screen saves.",

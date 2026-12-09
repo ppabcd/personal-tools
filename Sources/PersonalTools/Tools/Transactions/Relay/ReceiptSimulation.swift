@@ -1,8 +1,10 @@
 #if DEBUG
+import CryptoKit
 import Foundation
 
 /// `swift run PersonalTools --simulate-receipt <file.receipt.json>`: records a fixture as if the
-/// relay had just delivered it, to try the Money tab without a real bank email. Debug builds only.
+/// relay had just delivered it, to try the Money tab without a real bank email. Debug builds only,
+/// and into a throwaway ledger (temporary file, key in memory), never the owner's real one.
 enum ReceiptSimulation {
     private static let flag = "--simulate-receipt"
 
@@ -10,6 +12,11 @@ enum ReceiptSimulation {
         arguments.indices.dropLast()
             .filter { arguments[$0] == flag }
             .map { URL(fileURLWithPath: arguments[$0 + 1]) }
+    }
+
+    static func sandboxVault() -> TransactionVault {
+        let file = FileManager.default.temporaryDirectory.appending(path: "personal-tools-simulated-\(UUID().uuidString).sealed")
+        return EncryptedFileTransactionVault(file: file, keys: MemoryLedgerKeyStore())
     }
 
     @MainActor
@@ -24,6 +31,17 @@ enum ReceiptSimulation {
                 NSLog("Simulated receipt \(file.lastPathComponent) failed: \(error.localizedDescription)")
             }
         }
+    }
+}
+private final class MemoryLedgerKeyStore: LedgerKeyStore {
+    private var key: SymmetricKey?
+
+    func existingKey() throws -> SymmetricKey? { key }
+
+    func newKey() throws -> SymmetricKey {
+        let created = SymmetricKey(size: .bits256)
+        key = created
+        return created
     }
 }
 #endif
