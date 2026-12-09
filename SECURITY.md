@@ -18,6 +18,7 @@ before disclosing it publicly.
 - Decrypting backups or relayed codes without the corresponding key
 - Making the relay Worker accept mail from senders the owner didn't allow
 - Anything that sends secrets off the Mac other than as described in the README
+- Getting the in-app updater to install anything not signed with the release key
 
 ## Out of scope
 
