@@ -39,6 +39,11 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # drawn by tools/make_ico
 # The relay Worker the app deploys into the owner's Cloudflare account.
 mkdir -p "$APP/Contents/Resources/worker"
 cp worker/src/*.js "$APP/Contents/Resources/worker/"
+# Bank receipt templates (templates/<country>/<bank>/*.json), without their test fixtures.
+(cd templates && find . -path '*/fixtures' -prune -o -name '*.json' -print) | while read -r template; do
+  mkdir -p "$APP/Contents/Resources/templates/$(dirname "$template")"
+  cp "templates/$template" "$APP/Contents/Resources/templates/$template"
+done
 # The Chrome extension the app installs for the owner (Settings → Browser Extension).
 cp -R extension "$APP/Contents/Resources/extension"
 # Signing identity comes from signing.local (git-ignored; see signing.local.example) or the environment:

@@ -1,0 +1,47 @@
+import CryptoKit
+import Foundation
+
+/// What the relay Worker seals for a bank receipt (worker/src/transactions.js): the headers the app
+/// shows, the sender it verified, and the email reduced to its visible text, or the raw email when
+/// the Worker couldn't reduce it.
+struct SealedReceipt: Decodable, Equatable {
+    let from: String
+    let domain: String
+    let subject: String
+    let date: String
+    var nodes: [ReceiptTextNode]?
+    var raw: String?
+    var truncated: Bool?
+    var receivedAt: Double?
+}
+
+/// One visible piece of text, with the table cell it sits in when it is in one.
+struct ReceiptTextNode: Codable, Equatable {
+    let text: String
+    var row: Int?
+    var column: Int?
+    /// How many cells the node's row has.
+    var columns: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case text = "t"
+        case row
+        case column = "col"
+        case columns = "cols"
+    }
+}
+
+/// Opens version 3 envelopes, which only the Worker's transaction route seals.
+enum TransactionCipher {
+    static let context = Data("personal-tools transaction v3".utf8)
+
+    static func open(_ envelope: SealedEnvelope, with privateKey: Curve25519.KeyAgreement.PrivateKey) throws -> SealedReceipt {
+        guard envelope.version == 3 else { throw EmailRelayError.malformedDelivery }
+        let plaintext = try EmailCodeCipher.plaintext(of: envelope, context: context, privateKey: privateKey)
+        do {
+            return try JSONDecoder().decode(SealedReceipt.self, from: try EmailCodeCipher.inflate(plaintext))
+        } catch {
+            throw EmailRelayError.malformedDelivery
+        }
+    }
+}

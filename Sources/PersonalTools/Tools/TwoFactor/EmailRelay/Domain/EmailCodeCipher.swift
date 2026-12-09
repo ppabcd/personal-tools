@@ -16,16 +16,22 @@ enum EmailCodeCipher {
     private static let maximumInflatedBytes = 2 * 1024 * 1024
 
     static func open(_ envelope: SealedEnvelope, with privateKey: Curve25519.KeyAgreement.PrivateKey) throws -> EmailCodeContents {
-        guard let context = contexts[envelope.version],
-              let ephemeralKey = Data(base64Encoded: envelope.ephemeralPublicKey),
-              let nonce = Data(base64Encoded: envelope.nonce),
-              let ciphertext = Data(base64Encoded: envelope.ciphertext)
-        else { throw EmailRelayError.malformedDelivery }
-        let sealed = SealedBytes(ephemeralKey: ephemeralKey, box: nonce + ciphertext, context: context)
-        let plaintext = try decrypt(sealed, privateKey: privateKey)
+        guard let context = contexts[envelope.version] else { throw EmailRelayError.malformedDelivery }
+        let plaintext = try plaintext(of: envelope, context: context, privateKey: privateKey)
         guard envelope.version == 2 else { return try JSONDecoder().decode(EmailCodeContents.self, from: plaintext) }
         let mail = try JSONDecoder().decode(SealedMail.self, from: try inflate(plaintext))
         return EmailCodeContents(reading: mail)
+    }
+
+    /// The decrypted bytes of any envelope sealed under `context` (each envelope version has its own).
+    static func plaintext(
+        of envelope: SealedEnvelope, context: Data, privateKey: Curve25519.KeyAgreement.PrivateKey
+    ) throws -> Data {
+        guard let ephemeralKey = Data(base64Encoded: envelope.ephemeralPublicKey),
+              let nonce = Data(base64Encoded: envelope.nonce),
+              let ciphertext = Data(base64Encoded: envelope.ciphertext)
+        else { throw EmailRelayError.malformedDelivery }
+        return try decrypt(SealedBytes(ephemeralKey: ephemeralKey, box: nonce + ciphertext, context: context), privateKey: privateKey)
     }
 
     private struct SealedBytes {
