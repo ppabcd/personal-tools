@@ -97,3 +97,10 @@ private final class MemoryKeyStore: LedgerKeyStore {
         return created
     }
 }
+
+final class ReceiptSimulationTests: XCTestCase {
+    func testReadsEveryRequestedFile() {
+        let arguments = ["app", "--simulate-receipt", "a.json", "--other", "--simulate-receipt", "b.json", "--simulate-receipt"]
+        XCTAssertEqual(ReceiptSimulation.requestedFiles(in: arguments).map(\.lastPathComponent), ["a.json", "b.json"])
+    }
+}

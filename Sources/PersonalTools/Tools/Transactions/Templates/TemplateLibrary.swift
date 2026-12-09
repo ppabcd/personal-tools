@@ -4,8 +4,20 @@ import Foundation
 /// their fixtures, into the app's Resources/templates folder.
 enum TemplateLibrary {
     static var bundledFolder: URL? {
-        Bundle.main.resourceURL?.appending(path: "templates")
+        let bundled = Bundle.main.resourceURL?.appending(path: "templates")
+        #if DEBUG
+        // `swift run` has no app bundle: read the templates straight from the source tree.
+        if let bundled, !FileManager.default.fileExists(atPath: bundled.path) { return sourceTreeFolder }
+        #endif
+        return bundled
     }
+
+    #if DEBUG
+    private static let sourceTreeFolder = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "templates")
+    #endif
 
     /// Every readable template in `folder`. One that doesn't decode is skipped and logged, so a
     /// broken template can't stop the others from reading receipts.

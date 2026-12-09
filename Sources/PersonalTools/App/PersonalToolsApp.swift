@@ -78,6 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let inbox = TransactionInbox(ledger: ledger)
         feed.onTransactionDelivery = { inbox.receive($0, relay: $1) }
         feed.start()
+        #if DEBUG
+        ReceiptSimulation.deliver(ReceiptSimulation.requestedFiles(in: CommandLine.arguments), to: ledger)
+        #endif
         return ledger
     }
 
