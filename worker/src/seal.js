@@ -1,36 +1,41 @@
 // Seals a payload so only the Mac can open it: the JSON is deflated (raw DEFLATE), then
 // ephemeral X25519 key agreement with the Mac's public key, HKDF-SHA256 and AES-256-GCM.
 // The Mac mirrors this with CryptoKit (EmailCodeCipher.swift). Version 2 carries the whole
-// email; version 1 (code already extracted here) is still read by the Mac.
+// email; version 1 (code already extracted here) is still read by the Mac. Version 3 carries a
+// transaction receipt reduced to its text (transactions.js); its own HKDF info keeps the two apart.
 // X25519 isn't post-quantum, which is fine here: a code is worthless minutes after it arrives.
 
-const VERSION = 2;
-const INFO = new TextEncoder().encode("personal-tools email-otp v2");
+const INFO = {
+  2: new TextEncoder().encode("personal-tools email-otp v2"),
+  3: new TextEncoder().encode("personal-tools transaction v3"),
+};
 const NONCE_BYTES = 12;
 
-export async function sealForRecipient(payload, recipientPublicKeyBase64) {
+export async function sealForRecipient(payload, recipientPublicKeyBase64, version = 2) {
+  const info = INFO[version];
+  if (!info) throw new Error(`unknown envelope version ${version}`);
   const recipientPublicKey = base64ToBytes(recipientPublicKeyBase64);
   const ephemeral = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
   const ephemeralPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
-  const messageKey = await deriveMessageKey(ephemeral.privateKey, { recipientPublicKey, ephemeralPublicKey });
+  const messageKey = await deriveMessageKey(ephemeral.privateKey, { recipientPublicKey, ephemeralPublicKey, info });
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
   const plaintext = await deflateRaw(new TextEncoder().encode(JSON.stringify(payload)));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: INFO }, messageKey, plaintext);
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: info }, messageKey, plaintext);
   return {
-    v: VERSION,
+    v: version,
     epk: bytesToBase64(ephemeralPublicKey),
     nonce: bytesToBase64(nonce),
     ct: bytesToBase64(new Uint8Array(ciphertext)),
   };
 }
 
-async function deriveMessageKey(ephemeralPrivateKey, { recipientPublicKey, ephemeralPublicKey }) {
+async function deriveMessageKey(ephemeralPrivateKey, { recipientPublicKey, ephemeralPublicKey, info }) {
   const recipient = await crypto.subtle.importKey("raw", recipientPublicKey, { name: "X25519" }, false, []);
   const sharedSecret = await crypto.subtle.deriveBits({ name: "X25519", public: recipient }, ephemeralPrivateKey, 256);
   const hkdfKey = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, ["deriveKey"]);
   const salt = new Uint8Array([...ephemeralPublicKey, ...recipientPublicKey]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: INFO },
+    { name: "HKDF", hash: "SHA-256", salt, info },
     hkdfKey,
     { name: "AES-GCM", length: 256 },
     false,
