@@ -48,6 +48,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
         let scenes = [
             Scene(name: "two-factor", tool: .twoFactor),
             Scene(name: "email-codes", tool: .emailCodes),
+            Scene(name: "transactions", tool: .transactions),
             Scene(name: "dev-toolbox", tool: .devToolbox, devToolboxInput: ScreenshotSamples.jwt(now: .now)),
         ]
         for scene in scenes {
@@ -94,12 +95,23 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
             .environmentObject(store)
             .environmentObject(backup)
             .environmentObject(feed)
-            .environmentObject(TransactionLedger(vault: EncryptedFileTransactionVault(file: FileManager.default.temporaryDirectory.appending(path: "screenshot-transactions.sealed"))))
+            .environmentObject(sampleLedger())
             .environmentObject(CloudflareSetupSession(feed: feed, backup: backup, store: store))
             .environmentObject(RelayAutoUpdater(feed: feed))
             .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))
             .environmentObject(AppUpdater(preferences: preferences))
             .environment(\.locale, Locale(identifier: "en_US"))
+    }
+}
+
+extension ScreenshotRenderer {
+    /// The masked blu fixtures, read by the real templates into a throwaway ledger.
+    fileprivate func sampleLedger() -> TransactionLedger {
+        let ledger = TransactionLedger(vault: ReceiptSimulation.sandboxVault())
+        let fixtures = TemplateLibrary.bundledFolder?.appending(path: "id/blu/fixtures")
+        let files = fixtures.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        ReceiptSimulation.deliver(files.filter { $0.lastPathComponent.hasSuffix(".receipt.json") }, to: ledger)
+        return ledger
     }
 }
 

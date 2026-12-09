@@ -36,17 +36,33 @@ struct ToolPicker: View {
             ForEach(Tool.allCases) { tool in
                 Button { selection = tool } label: { tab(for: tool) }
                     .buttonStyle(.plain)
+                    .help(tool.title)
             }
         }
     }
 
+    /// Only the chosen tab spells out its name, so every tab fits on one line in the popover.
     private func tab(for tool: Tool) -> some View {
         Label(tool.title, systemImage: tool.symbol)
+            .labelStyle(TabLabelStyle(showsTitle: selection == tool))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
                 selection == tool ? Color.accentColor.opacity(0.18) : .clear,
                 in: RoundedRectangle(cornerRadius: 6)
             )
+    }
+}
+
+private struct TabLabelStyle: LabelStyle {
+    let showsTitle: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            if showsTitle { configuration.title }
+        }
     }
 }
