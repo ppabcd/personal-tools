@@ -12,6 +12,7 @@ struct TransactionsView: View {
     @EnvironmentObject private var feed: EmailCodeFeed
     @State private var screen = Screen.list
     @State private var failure: String?
+    @State private var month = MonthSummary.month(containing: .now)
 
     var body: some View {
         switch screen {
@@ -31,6 +32,8 @@ struct TransactionsView: View {
             if let message = failure ?? ledger.loadError { ErrorBanner(message: message) }
             if ledger.entries.isEmpty {
                 emptyState
+            } else if monthEntries.isEmpty {
+                StatusMessageView(symbol: "calendar", message: "Nothing recorded this month.", action: nil)
             } else {
                 entries
             }
@@ -38,8 +41,8 @@ struct TransactionsView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Text("\(ledger.entries.count) recorded").font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 6) {
+            MonthHeader(month: $month, summary: MonthSummary(of: ledger.entries, in: month))
             Spacer()
             Button { attempt(ledger.rereadAll) } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.borderless)
@@ -50,6 +53,10 @@ struct TransactionsView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    private var monthEntries: [LedgerEntry] {
+        ledger.entries.filter { month.holds($0.occurredDate) }
     }
 
     @ViewBuilder
@@ -74,7 +81,7 @@ struct TransactionsView: View {
     }
 
     private var entries: some View {
-        List(ledger.entries) { entry in
+        List(monthEntries) { entry in
             TransactionRow(entry: entry)
                 .contextMenu { menu(for: entry) }
         }

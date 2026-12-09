@@ -121,7 +121,7 @@ final class TransactionLedger: ObservableObject {
     }
 
     private func show(_ contents: LedgerContents) {
-        entries = contents.entries.sorted { $0.sortDate > $1.sortDate }
+        entries = contents.entries.sorted { $0.occurredDate > $1.occurredDate }
         ownAccounts = contents.ownAccounts
     }
 }
@@ -133,10 +133,6 @@ private extension LedgerEntry {
         var updated = self
         updated.marking = nil
         return updated
-    }
-
-    var sortDate: Date {
-        transaction?.occurredAt ?? Date(timeIntervalSince1970: (receipt.receivedAt ?? 0) / 1000)
     }
 
     /// The same receipt forwarded twice: same reading source, bank reference and amount.
