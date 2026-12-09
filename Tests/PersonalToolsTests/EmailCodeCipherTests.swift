@@ -1,3 +1,4 @@
+import Compression
 import CryptoKit
 import XCTest
 @testable import PersonalTools
@@ -32,6 +33,21 @@ final class EmailCodeCipherTests: XCTestCase {
         XCTAssertEqual(contents, EmailCodeContents(
             sender: "Dicoding Indonesia", subject: "Kode verifikasi", code: "482913", receivedAt: 1_765_000_000_000
         ))
+    }
+
+    /// 256 KB of control bytes, each written by the Worker's JSON as `\u0001`: the worst a full-size email can inflate to.
+    func testInflatesAWorstCaseFullSizeEmail() throws {
+        let worstCase = Data(repeating: 0x5C, count: 256 * 1024 * 6 + 64)
+        var deflated = Data(count: worstCase.count)
+        let written = deflated.withUnsafeMutableBytes { target in
+            worstCase.withUnsafeBytes { source in
+                compression_encode_buffer(
+                    target.bindMemory(to: UInt8.self).baseAddress!, worstCase.count,
+                    source.bindMemory(to: UInt8.self).baseAddress!, worstCase.count, nil, COMPRESSION_ZLIB
+                )
+            }
+        }
+        XCTAssertEqual(try EmailCodeCipher.inflate(deflated.prefix(written)).count, worstCase.count)
     }
 
     func testInflateRefusesGarbage() {

@@ -46,7 +46,7 @@ and can copy a prompt for a browser AI agent to create it). The app then:
 2. routes an address such as `otp@your-domain` to it,
 3. gives you a Gmail filter file to import, so only OTP-looking mail is forwarded.
 
-The Worker checks the sender, then compresses the email (its first 64 KB), encrypts it to this Mac's
+The Worker checks the sender, then compresses the email (its first 256 KB), encrypts it to this Mac's
 public key (X25519 + AES-256-GCM) and pushes it over a WebSocket; the app reads the email and picks out
 the code. Nothing readable is stored or logged in Cloudflare, and the sealed copy is deleted after 10
 minutes. Only senders you list (changeable any time in the app) are accepted.

@@ -36,11 +36,16 @@ test("sealed payload opens with the recipient key only", async () => {
   await assert.rejects(openAsRecipient(envelope, stranger));
 });
 
-test("a full-size email seals without overflowing", async () => {
+test("a full-size email of incompressible bytes stays within the Mac's limits", async () => {
   const recipient = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
   const publicKey = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("raw", recipient.publicKey)));
-  const raw = Array.from({ length: 64 * 1024 }, (_, index) => String.fromCharCode((index * 7919) % 256)).join("");
-  const envelope = await sealForRecipient({ raw, confirmation: false, receivedAt: 1 }, publicKey);
+  let state = 1;
+  const nextByte = () => ((state = (state * 1103515245 + 12345) >>> 0) >>> 16) & 0xff;
+  const raw = Array.from({ length: 256 * 1024 }, () => String.fromCharCode(nextByte())).join("");
+  const payload = { raw, confirmation: false, receivedAt: 1 };
+  const envelope = await sealForRecipient(payload, publicKey);
   assert.equal((await openAsRecipient(envelope, recipient)).raw, raw);
-  assert.ok(envelope.ct.length < 512 * 1024);
+  // EmailCodeCipher.maximumInflatedBytes on the Mac; one WebSocket message for the sealed copy.
+  assert.ok(new TextEncoder().encode(JSON.stringify(payload)).length < 2 * 1024 * 1024);
+  assert.ok(envelope.ct.length < 1024 * 1024);
 });

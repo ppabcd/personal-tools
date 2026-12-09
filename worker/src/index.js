@@ -10,8 +10,9 @@ import { bytesToLatin1, topmostAuthenticationResults } from "./mail.js";
 import { isGmailForwardingConfirmation, senderRejection, seededSenderList, validSenderList } from "./senders.js";
 import { sealForRecipient } from "./seal.js";
 
-// OTP emails are a few KB and the code sits near the top: only this much is sealed for the Mac.
-const MAX_RAW_BYTES = 64 * 1024;
+// Only this much of an email is sealed for the Mac. OTP emails are a few KB, but bank receipts run
+// larger (some reach ~90 KB with the details past 60 KB), so the cap leaves them room.
+const MAX_RAW_BYTES = 256 * 1024;
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 // Pending codes kept at once; beyond this the oldest go, so a flood can't pile up on the Mac.
 const MAX_PENDING_CODES = 50;

@@ -11,8 +11,9 @@ enum EmailCodeCipher {
         1: Data("personal-tools email-otp v1".utf8),
         2: Data("personal-tools email-otp v2".utf8),
     ]
-    /// The Worker seals at most 64 KB of email; anything inflating past this isn't from it.
-    private static let maximumInflatedBytes = 1024 * 1024
+    /// The Worker seals at most 256 KB of email as JSON, where a control byte can grow to six
+    /// (`\u0001`); anything inflating past this isn't from it.
+    private static let maximumInflatedBytes = 2 * 1024 * 1024
 
     static func open(_ envelope: SealedEnvelope, with privateKey: Curve25519.KeyAgreement.PrivateKey) throws -> EmailCodeContents {
         guard let context = contexts[envelope.version],
