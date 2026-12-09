@@ -12,6 +12,7 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
+    private let anchor = PopoverAnchor()
 
     override init() {
         super.init()
@@ -65,12 +66,13 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         isPresented = false
+        anchor.remove()
     }
 
     private func present() {
-        guard let button = statusItem.button else { return }
+        guard let button = statusItem.button, let anchorView = anchor.view(under: button) else { return }
         isPresented = true
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
         excludeFromScreenCapture()
         focusPopoverWindow()
         presentationCount += 1
