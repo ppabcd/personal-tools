@@ -45,26 +45,33 @@ struct EmailRelayProvisioner {
         try await ensureEmailRouting(on: zone)
         await onStep(.deployWorker)
         let keys = RelayKeys.generate()
-        try await deployWorker(in: zone.account.id, keys: keys, allowedSenders: request.allowedSenders)
+        let transactionAddress = "transaction@\(request.domain)"
+        let settings = RelayWorkerSettings(
+            allowedSenders: request.allowedSenders, transactionSenders: [], transactionAddress: transactionAddress
+        )
+        try await deployWorker(in: zone.account.id, keys: keys, settings: settings)
         await onStep(.publishWorker)
         let workerURL = try await publishWorker(in: zone.account.id)
         await onStep(.routeAddress)
         try await routeAddress(request.relayAddress, in: zone)
+        try await routeAddress(transactionAddress, in: zone)
         return EmailRelayConfig(
             workerURL: workerURL,
             deviceToken: keys.deviceToken,
             privateKeyRaw: keys.privateKey.rawRepresentation,
-            relayAddress: request.relayAddress
+            relayAddress: request.relayAddress,
+            transactionAddress: transactionAddress
         )
     }
 
     /// Brings an existing relay's Worker up to this app's version. The address, routing rule,
-    /// keys and stored codes stay; only the code and the sender seed are uploaded again.
+    /// keys and stored codes stay; only the code and the sender seeds are uploaded again. Returns
+    /// the config with the transaction address once its routing rule exists (see routeTransactions).
     func update(
         _ config: EmailRelayConfig,
-        allowedSenders: [String],
+        settings: RelayWorkerSettings,
         onStep: @MainActor (CloudflareSetupStep) -> Void
-    ) async throws {
+    ) async throws -> EmailRelayConfig {
         guard let domain = config.relayAddress.split(separator: "@").last.map(String.init) else {
             throw EmailRelaySetupError.relayNotSetUp
         }
@@ -75,7 +82,22 @@ struct EmailRelayProvisioner {
             privateKey: try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: config.privateKeyRaw),
             deviceToken: config.deviceToken
         )
-        try await deployWorker(in: zone.account.id, keys: keys, allowedSenders: allowedSenders)
+        try await deployWorker(in: zone.account.id, keys: keys, settings: settings)
+        return await routeTransactions(for: config, address: settings.transactionAddress, in: zone)
+    }
+
+    /// Only a setup token may edit routing rules; the kept update token can't. So a refusal here is
+    /// expected and leaves the config as it was, and the Transactions tab asks for a setup token.
+    private func routeTransactions(for config: EmailRelayConfig, address: String?, in zone: CloudflareZone) async -> EmailRelayConfig {
+        guard let address, config.transactionAddress != address else { return config }
+        var updated = config
+        do {
+            try await routeAddress(address, in: zone)
+            updated.transactionAddress = address
+        } catch {
+            NSLog("Transaction address not routed with this token: \(error.localizedDescription)")
+        }
+        return updated
     }
 
     private func findZone(named domain: String) async throws -> CloudflareZone {
@@ -96,9 +118,9 @@ struct EmailRelayProvisioner {
         }
     }
 
-    private func deployWorker(in accountID: String, keys: RelayKeys, allowedSenders: [String]) async throws {
+    private func deployWorker(in accountID: String, keys: RelayKeys, settings: RelayWorkerSettings) async throws {
         let metadata = WorkerMetadata(
-            bindings: bindings(for: keys, allowedSenders: allowedSenders),
+            bindings: bindings(for: keys, settings: settings),
             migrations: try await isMigrated(in: accountID) ? nil : .init(
                 newTag: Self.migrationTag, newSqliteClasses: [Self.durableObjectClass]
             )
@@ -118,13 +140,15 @@ struct EmailRelayProvisioner {
         _ = try await api.result(of: upload, as: IgnoredResult.self)
     }
 
-    /// ALLOWED_SENDERS only seeds the list; later edits go straight to the Worker (see RelaySenders).
-    private func bindings(for keys: RelayKeys, allowedSenders: [String]) -> [WorkerMetadata.Binding] {
+    /// The sender bindings only seed the lists; later edits go straight to the Worker (see RelaySenders).
+    private func bindings(for keys: RelayKeys, settings: RelayWorkerSettings) -> [WorkerMetadata.Binding] {
         [
             .init(type: "durable_object_namespace", name: "INBOX", className: Self.durableObjectClass),
             .init(type: "secret_text", name: "DEVICE_TOKEN_SHA256", text: keys.deviceTokenHash),
             .init(type: "plain_text", name: "RECIPIENT_PUBLIC_KEY", text: keys.publicKeyBase64),
-            .init(type: "plain_text", name: "ALLOWED_SENDERS", text: allowedSenders.joined(separator: ",")),
+            .init(type: "plain_text", name: "ALLOWED_SENDERS", text: settings.allowedSenders.joined(separator: ",")),
+            .init(type: "plain_text", name: "TRANSACTION_SENDERS", text: settings.transactionSenders.joined(separator: ",")),
+            .init(type: "plain_text", name: "TRANSACTION_ADDRESS", text: settings.transactionAddress ?? ""),
         ]
     }
 

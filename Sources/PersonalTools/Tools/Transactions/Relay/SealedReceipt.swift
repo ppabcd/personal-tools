@@ -4,7 +4,7 @@ import Foundation
 /// What the relay Worker seals for a bank receipt (worker/src/transactions.js): the headers the app
 /// shows, the sender it verified, and the email reduced to its visible text, or the raw email when
 /// the Worker couldn't reduce it.
-struct SealedReceipt: Decodable, Equatable {
+struct SealedReceipt: Codable, Equatable {
     let from: String
     let domain: String
     let subject: String
@@ -33,10 +33,11 @@ struct ReceiptTextNode: Codable, Equatable {
 
 /// Opens version 3 envelopes, which only the Worker's transaction route seals.
 enum TransactionCipher {
+    static let envelopeVersion = 3
     static let context = Data("personal-tools transaction v3".utf8)
 
     static func open(_ envelope: SealedEnvelope, with privateKey: Curve25519.KeyAgreement.PrivateKey) throws -> SealedReceipt {
-        guard envelope.version == 3 else { throw EmailRelayError.malformedDelivery }
+        guard envelope.version == envelopeVersion else { throw EmailRelayError.malformedDelivery }
         let plaintext = try EmailCodeCipher.plaintext(of: envelope, context: context, privateKey: privateKey)
         do {
             return try JSONDecoder().decode(SealedReceipt.self, from: try EmailCodeCipher.inflate(plaintext))

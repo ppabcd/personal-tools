@@ -6,6 +6,13 @@ struct EmailRelayConfig: Codable, Equatable {
     let deviceToken: String
     let privateKeyRaw: Data
     let relayAddress: String
+    /// Where bank receipts go, once its routing rule exists (set up or updated with a setup token).
+    var transactionAddress: String?
+
+    /// The mailbox for bank receipts, on the relay's own domain.
+    var plannedTransactionAddress: String? {
+        relayAddress.split(separator: "@").last.map { "transaction@\($0)" }
+    }
 }
 
 struct EmailRelayConfigVault {

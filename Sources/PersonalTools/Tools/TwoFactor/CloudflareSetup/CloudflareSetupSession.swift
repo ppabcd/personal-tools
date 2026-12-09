@@ -126,11 +126,13 @@ final class CloudflareSetupSession: ObservableObject {
         choices.includesEmailCodes = false
     }
 
-    /// The sender list is read back from the relay, so edits made in the app since setup survive.
+    /// The sender lists are read back from the relay, so edits made in the app since setup survive.
+    /// A setup token may edit routing, so this is also what routes the transaction address of a
+    /// relay set up before it existed.
     private func updateEmailCodes(with provisioner: EmailRelayProvisioner) async throws {
         guard let config = try feed.currentConfig() else { throw EmailRelaySetupError.relayNotSetUp }
-        let senders = try await RelaySenders(config: config).current()
-        try await provisioner.update(config, allowedSenders: senders) { self.currentStep = $0 }
+        let settings = try await RelayWorkerSettings.current(for: config)
+        try feed.remember(try await provisioner.update(config, settings: settings) { self.currentStep = $0 })
     }
 
     private func setUpBackup(_ setup: ValidatedCloudflareSetup) async throws {

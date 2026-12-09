@@ -68,6 +68,7 @@ struct RootView: View {
         switch selectedTool {
         case .twoFactor: TwoFactorView()
         case .emailCodes: EmailCodesView()
+        case .transactions: TransactionsView()
         case .devToolbox: DevToolboxView(initialInput: devToolboxInput)
         }
     }

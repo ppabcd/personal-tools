@@ -94,6 +94,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
             .environmentObject(store)
             .environmentObject(backup)
             .environmentObject(feed)
+            .environmentObject(TransactionLedger(vault: EncryptedFileTransactionVault(file: FileManager.default.temporaryDirectory.appending(path: "screenshot-transactions.sealed"))))
             .environmentObject(CloudflareSetupSession(feed: feed, backup: backup, store: store))
             .environmentObject(RelayAutoUpdater(feed: feed))
             .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))

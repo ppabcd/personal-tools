@@ -15,6 +15,7 @@ final class EmailCodeFeed: ObservableObject {
     private struct RelayLink {
         let socket: URLSessionWebSocketTask
         let privateKey: Curve25519.KeyAgreement.PrivateKey
+        let config: EmailRelayConfig
     }
 
     private static let initialReconnectDelay: TimeInterval = 1
@@ -37,6 +38,8 @@ final class EmailCodeFeed: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     /// Kept for the app's lifetime, like the feed itself.
     private var tickTimer: Timer?
+    /// Bank receipts (version 3 envelopes) go here instead of the code list.
+    var onTransactionDelivery: ((RelayDelivery, EmailRelayConfig) -> Void)?
     private var wakeObserver: NSObjectProtocol?
 
     init(vault: EmailRelayConfigVault, notifier: CodeNotifier) {
@@ -76,6 +79,11 @@ final class EmailCodeFeed: ObservableObject {
         try vault.load()
     }
 
+    /// Keeps an updated config (e.g. the transaction address after an update) without reconnecting.
+    func remember(_ config: EmailRelayConfig) throws {
+        try vault.save(config)
+    }
+
     func markUsed(_ emailCode: EmailCode) {
         markUsed(codeID: emailCode.id)
     }
@@ -102,7 +110,7 @@ final class EmailCodeFeed: ObservableObject {
         var request = URLRequest(url: config.workerURL.appending(path: "v1/stream"))
         request.setValue("Bearer \(config.deviceToken)", forHTTPHeaderField: "Authorization")
         let socket = session.webSocketTask(with: request)
-        link = RelayLink(socket: socket, privateKey: privateKey)
+        link = RelayLink(socket: socket, privateKey: privateKey, config: config)
         state = .connecting
         socket.resume()
         listen(on: socket)
@@ -181,6 +189,10 @@ final class EmailCodeFeed: ObservableObject {
         guard case .string(let text) = message, let link else { return }
         do {
             let delivery = try JSONDecoder().decode(RelayDelivery.self, from: Data(text.utf8))
+            if delivery.envelope.version == TransactionCipher.envelopeVersion {
+                onTransactionDelivery?(delivery, link.config)
+                return
+            }
             let contents = try EmailCodeCipher.open(delivery.envelope, with: link.privateKey)
             add(EmailCode(delivery: delivery, contents: contents))
         } catch {

@@ -10,14 +10,19 @@ struct RelayHTTPError: LocalizedError {
     }
 }
 
-/// Reads and replaces the relay's allowed-sender list with this Mac's device token,
-/// so it can be changed any time without a Cloudflare API token.
+/// Reads and replaces one of the relay's sender lists with this Mac's device token, so it can be
+/// changed any time without a Cloudflare API token: the forwarding accounts (v1/senders) or the
+/// banks whose receipts are recorded (v1/transaction-senders).
 struct RelaySenders {
+    static let transactionSendersPath = "v1/transaction-senders"
+
     private let config: EmailRelayConfig
+    private let path: String
     private let session = URLSession(configuration: .ephemeral)
 
-    init(config: EmailRelayConfig) {
+    init(config: EmailRelayConfig, path: String = "v1/senders") {
         self.config = config
+        self.path = path
     }
 
     func current() async throws -> [String] {
@@ -32,7 +37,7 @@ struct RelaySenders {
     }
 
     private func request(method: String) -> URLRequest {
-        var request = URLRequest(url: config.workerURL.appending(path: "v1/senders"))
+        var request = URLRequest(url: config.workerURL.appending(path: path))
         request.httpMethod = method
         request.setValue("Bearer \(config.deviceToken)", forHTTPHeaderField: "Authorization")
         return request

@@ -42,9 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Runs while the popover is closed and the app is locked: codes have to arrive as notifications.
         let notifier = CodeNotifier()
         let emailCodeFeed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: notifier)
-        emailCodeFeed.start()
-        let relayUpdates = RelayAutoUpdater(feed: emailCodeFeed)
-        Task { await relayUpdates.updateIfNeeded() }
+        let ledger = startFeed(emailCodeFeed)
+        let relayUpdates = startRelayUpdates(for: emailCodeFeed)
         let accountStore = AccountStore(vault: vault)
         let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
         browserIntegration.resumeIfEnabled()
@@ -57,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(accountStore)
                 .environmentObject(backupService)
                 .environmentObject(emailCodeFeed)
+                .environmentObject(ledger)
                 .environmentObject(cloudflareSetup)
                 .environmentObject(browserIntegration)
                 .environmentObject(relayUpdates)
@@ -64,6 +64,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         registerOpenShortcut(toggling: popoverController)
         self.popoverController = popoverController
+    }
+
+    private func startRelayUpdates(for feed: EmailCodeFeed) -> RelayAutoUpdater {
+        let relayUpdates = RelayAutoUpdater(feed: feed)
+        Task { await relayUpdates.updateIfNeeded() }
+        return relayUpdates
+    }
+
+    /// Bank receipts are recorded as they arrive, also while the app is locked or the tab is closed.
+    private func startFeed(_ feed: EmailCodeFeed) -> TransactionLedger {
+        let ledger = TransactionLedger(vault: EncryptedFileTransactionVault(file: EncryptedFileTransactionVault.standardFile))
+        let inbox = TransactionInbox(ledger: ledger)
+        feed.onTransactionDelivery = { inbox.receive($0, relay: $1) }
+        feed.start()
+        return ledger
     }
 
     /// Copies through the same concealed, self-clearing clipboard as the popover does.

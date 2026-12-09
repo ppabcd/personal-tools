@@ -4,6 +4,7 @@ import SwiftUI
 enum Tool: String, CaseIterable, Identifiable {
     case twoFactor
     case emailCodes
+    case transactions
     case devToolbox
 
     var id: String { rawValue }
@@ -12,6 +13,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .twoFactor: "2FA"
         case .emailCodes: "Email"
+        case .transactions: "Money"
         case .devToolbox: "Dev"
         }
     }
@@ -20,6 +22,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .twoFactor: "key.fill"
         case .emailCodes: "envelope.fill"
+        case .transactions: "creditcard.fill"
         case .devToolbox: "hammer.fill"
         }
     }

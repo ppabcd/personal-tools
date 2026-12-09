@@ -54,8 +54,9 @@ final class RelayAutoUpdater: ObservableObject {
         do {
             guard let config = try feed.currentConfig() else { throw EmailRelaySetupError.relayNotSetUp }
             let modules = try BundledWorker.modules()
-            let senders = try await RelaySenders(config: config).current()
-            try await EmailRelayProvisioner(apiToken: apiToken, modules: modules).update(config, allowedSenders: senders) { _ in }
+            let settings = try await RelayWorkerSettings.current(for: config)
+            let provisioner = EmailRelayProvisioner(apiToken: apiToken, modules: modules)
+            try feed.remember(try await provisioner.update(config, settings: settings) { _ in })
             RelayWorkerVersion.recordDeployed(modules)
             problem = nil
             return true
