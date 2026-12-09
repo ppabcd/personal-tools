@@ -12,7 +12,6 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
-    private let anchor = PopoverAnchor()
 
     override init() {
         super.init()
@@ -22,8 +21,13 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
         popover.delegate = self
     }
 
+    /// The popover is told its size up front. Left to work it out, it placed itself for a 320-point
+    /// tall content, and the window then grew upward to fit the real one, past the top of the screen.
     func showContent<Content: View>(_ content: Content) {
-        popover.contentViewController = NSHostingController(rootView: content)
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+        popover.contentSize = RootView.popoverSize
     }
 
     @objc func toggle() {
@@ -66,13 +70,12 @@ final class PopoverController: NSObject, ObservableObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         isPresented = false
-        anchor.remove()
     }
 
     private func present() {
-        guard let button = statusItem.button, let anchorView = anchor.view(under: button) else { return }
+        guard let button = statusItem.button else { return }
         isPresented = true
-        popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         excludeFromScreenCapture()
         focusPopoverWindow()
         presentationCount += 1
