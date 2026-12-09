@@ -111,6 +111,10 @@ extension ScreenshotRenderer {
         let fixtures = TemplateLibrary.bundledFolder?.appending(path: "id/blu/fixtures")
         let files = fixtures.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
         ReceiptSimulation.deliver(files.filter { $0.lastPathComponent.hasSuffix(".receipt.json") }, to: ledger)
+        ledger.reload()
+        if let transfer = ledger.entries.first(where: { $0.transaction?.kind == .transferOut }) {
+            try? ledger.markOwnTransfer(transfer, toBank: nil)
+        }
         return ledger
     }
 }

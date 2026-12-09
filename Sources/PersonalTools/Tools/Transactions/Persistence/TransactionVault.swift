@@ -8,11 +8,20 @@ struct LedgerEntry: Codable, Equatable, Identifiable {
     let id: String
     let receipt: SealedReceipt
     var transaction: Transaction?
+    var marking: OwnTransferMarking?
+    /// The bank the owner said the money went to, when the receipt doesn't say.
+    var ownBank: String?
+}
+
+/// Everything in the ledger file: the receipts, and the owner's accounts at other banks.
+struct LedgerContents: Codable, Equatable {
+    var entries: [LedgerEntry] = []
+    var ownAccounts: [OwnAccount] = []
 }
 
 protocol TransactionVault {
-    func loadEntries() throws -> [LedgerEntry]
-    func saveEntries(_ entries: [LedgerEntry]) throws
+    func loadContents() throws -> LedgerContents
+    func saveContents(_ contents: LedgerContents) throws
 }
 
 /// Transactions live in one file sealed with AES-256-GCM under a key that stays in the Keychain,
@@ -28,17 +37,19 @@ struct EncryptedFileTransactionVault: TransactionVault {
         return support.appending(path: "PersonalTools/transactions.sealed")
     }
 
-    func loadEntries() throws -> [LedgerEntry] {
-        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+    func loadContents() throws -> LedgerContents {
+        guard FileManager.default.fileExists(atPath: file.path) else { return LedgerContents() }
         guard let key = try keys.existingKey() else { throw TransactionVaultError.keyMissing }
         let box = try AES.GCM.SealedBox(combined: Data(contentsOf: file))
         let plaintext = try AES.GCM.open(box, using: key, authenticating: Self.context)
-        return try JSONDecoder().decode([LedgerEntry].self, from: plaintext)
+        // The first files held only the list of entries.
+        if let contents = try? JSONDecoder().decode(LedgerContents.self, from: plaintext) { return contents }
+        return LedgerContents(entries: try JSONDecoder().decode([LedgerEntry].self, from: plaintext))
     }
 
-    func saveEntries(_ entries: [LedgerEntry]) throws {
+    func saveContents(_ contents: LedgerContents) throws {
         let key = try keys.existingKey() ?? keys.newKey()
-        let sealed = try AES.GCM.seal(JSONEncoder().encode(entries), using: key, authenticating: Self.context)
+        let sealed = try AES.GCM.seal(JSONEncoder().encode(contents), using: key, authenticating: Self.context)
         guard let combined = sealed.combined else { throw TransactionVaultError.sealingFailed }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try combined.write(to: file, options: .atomic)

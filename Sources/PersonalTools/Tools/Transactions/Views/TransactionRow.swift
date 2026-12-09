@@ -16,7 +16,9 @@ struct TransactionRow: View {
             Spacer(minLength: 4)
             if let transaction = entry.transaction {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(MoneyText.signed(transaction)).font(.callout.monospacedDigit()).foregroundStyle(tint)
+                    Text(entry.isOwnTransfer ? MoneyText.formatted(transaction.amount) : MoneyText.signed(transaction))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(tint)
                     if transaction.needsReview {
                         Text("Check").font(.caption2).foregroundStyle(.orange).help("Read from an incomplete email")
                     }
@@ -34,24 +36,27 @@ struct TransactionRow: View {
     private var subtitle: String {
         guard let transaction = entry.transaction else { return "Not read yet · \(entry.receipt.from)" }
         let date = transaction.occurredAt.formatted(date: .abbreviated, time: .shortened)
-        return [date, transaction.channel].compactMap { $0 }.joined(separator: " · ")
+        let ownTransfer = entry.isOwnTransfer ? entry.ownTransferBank.map { "To my \($0)" } ?? "Between my accounts" : nil
+        return [date, transaction.channel, ownTransfer].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var symbol: String {
+        if entry.isOwnTransfer { return "arrow.left.arrow.right" }
         switch entry.transaction?.kind {
-        case .income: "arrow.down.left"
-        case .refund: "arrow.uturn.backward"
-        case .transferOut: "arrow.up.right"
-        case .expense: "cart"
-        case nil: "questionmark.circle"
+        case .income: return "arrow.down.left"
+        case .refund: return "arrow.uturn.backward"
+        case .transferOut: return "arrow.up.right"
+        case .expense: return "cart"
+        case nil: return "questionmark.circle"
         }
     }
 
     private var tint: Color {
+        if entry.isOwnTransfer { return .secondary }
         switch entry.transaction?.kind {
-        case .income, .refund: .green
-        case .expense, .transferOut: .primary
-        case nil: .secondary
+        case .income, .refund: return .green
+        case .expense, .transferOut: return .primary
+        case nil: return .secondary
         }
     }
 }

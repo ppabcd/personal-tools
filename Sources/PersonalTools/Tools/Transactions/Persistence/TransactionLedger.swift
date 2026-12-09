@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 final class TransactionLedger: ObservableObject {
     @Published private(set) var entries: [LedgerEntry] = []
+    @Published private(set) var ownAccounts: [OwnAccount] = []
     @Published private(set) var loadError: String?
 
     private let vault: TransactionVault
@@ -19,8 +20,8 @@ final class TransactionLedger: ObservableObject {
 
     func reload() {
         do {
-            entries = Self.newestFirst(try vault.loadEntries())
             isShowing = true
+            show(try vault.loadContents())
             loadError = nil
         } catch {
             entries = []
@@ -30,6 +31,7 @@ final class TransactionLedger: ObservableObject {
 
     func forget() {
         entries = []
+        ownAccounts = []
         isShowing = false
     }
 
@@ -37,38 +39,102 @@ final class TransactionLedger: ObservableObject {
     /// same bank reference and amount arriving again), so the caller can still acknowledge it.
     @discardableResult
     func record(_ receipt: SealedReceipt, deliveryID: String) throws -> Bool {
-        var stored = try vault.loadEntries()
+        var contents = try vault.loadContents()
         let transaction = makeReader().transaction(from: VerifiedEmail(receipt: receipt))
-        let entry = LedgerEntry(id: deliveryID, receipt: receipt, transaction: transaction)
-        guard !stored.contains(where: { $0.id == deliveryID || $0.duplicates(entry) }) else { return false }
-        stored.append(entry)
-        try vault.saveEntries(stored)
-        if isShowing { entries = Self.newestFirst(stored) }
+        let entry = LedgerEntry(id: deliveryID, receipt: receipt, transaction: transaction).applying(contents.ownAccounts)
+        guard !contents.entries.contains(where: { $0.id == deliveryID || $0.duplicates(entry) }) else { return false }
+        contents.entries.append(entry)
+        try save(contents)
         return true
     }
 
-    /// Reads every stored receipt again, e.g. after a template was added or fixed.
+    /// Reads every stored receipt again, e.g. after a template was added or fixed. The owner's
+    /// markings stay.
     func rereadAll() throws {
         let reader = makeReader()
-        let updated = try vault.loadEntries().map { entry in
-            LedgerEntry(id: entry.id, receipt: entry.receipt, transaction: reader.transaction(from: VerifiedEmail(receipt: entry.receipt)))
+        try change { contents in
+            contents.entries = contents.entries.map { entry in
+                var reread = entry
+                reread.transaction = reader.transaction(from: VerifiedEmail(receipt: entry.receipt))
+                return reread.applying(contents.ownAccounts)
+            }
         }
-        try vault.saveEntries(updated)
-        if isShowing { entries = Self.newestFirst(updated) }
     }
 
     func delete(_ entry: LedgerEntry) throws {
-        let remaining = try vault.loadEntries().filter { $0.id != entry.id }
-        try vault.saveEntries(remaining)
-        if isShowing { entries = Self.newestFirst(remaining) }
+        try change { $0.entries.removeAll { $0.id == entry.id } }
     }
 
-    private static func newestFirst(_ entries: [LedgerEntry]) -> [LedgerEntry] {
-        entries.sorted { $0.sortDate > $1.sortDate }
+    /// Money moved between the owner's own accounts, at `bank` if the owner named it: neither
+    /// spending nor income.
+    func markOwnTransfer(_ entry: LedgerEntry, toBank bank: String?) throws {
+        try edit(entry) { marked in
+            marked.marking = .marked
+            marked.ownBank = bank
+        }
+    }
+
+    func unmarkOwnTransfer(_ entry: LedgerEntry) throws {
+        try edit(entry) { unmarked in
+            unmarked.marking = .notOwn
+            unmarked.ownBank = nil
+        }
+    }
+
+    /// Remembers the entry's counterparty as the owner's own account, for this and later receipts.
+    func rememberOwnAccount(of entry: LedgerEntry) throws {
+        guard let account = OwnAccount(of: entry) else { return }
+        try change { contents in
+            if !contents.ownAccounts.contains(account) { contents.ownAccounts.append(account) }
+            contents.entries = contents.entries.map { $0.forgettingNotOwn(for: account).applying(contents.ownAccounts) }
+        }
+    }
+
+    func forgetOwnAccount(_ account: OwnAccount) throws {
+        try change { contents in
+            contents.ownAccounts.removeAll { $0 == account }
+            contents.entries = contents.entries.map { $0.applying(contents.ownAccounts) }
+        }
+    }
+
+    func ownAccount(matching entry: LedgerEntry) -> OwnAccount? {
+        guard let transaction = entry.transaction else { return nil }
+        return ownAccounts.first { $0.matches(transaction) }
+    }
+
+    private func edit(_ entry: LedgerEntry, _ update: (inout LedgerEntry) -> Void) throws {
+        try change { contents in
+            guard let index = contents.entries.firstIndex(where: { $0.id == entry.id }) else { return }
+            update(&contents.entries[index])
+        }
+    }
+
+    private func change(_ edit: (inout LedgerContents) -> Void) throws {
+        var contents = try vault.loadContents()
+        edit(&contents)
+        try save(contents)
+    }
+
+    private func save(_ contents: LedgerContents) throws {
+        try vault.saveContents(contents)
+        if isShowing { show(contents) }
+    }
+
+    private func show(_ contents: LedgerContents) {
+        entries = contents.entries.sorted { $0.sortDate > $1.sortDate }
+        ownAccounts = contents.ownAccounts
     }
 }
 
 private extension LedgerEntry {
+    /// Remembering an account undoes an earlier "not mine" on the entries it matches.
+    func forgettingNotOwn(for account: OwnAccount) -> LedgerEntry {
+        guard marking == .notOwn, let transaction, account.matches(transaction) else { return self }
+        var updated = self
+        updated.marking = nil
+        return updated
+    }
+
     var sortDate: Date {
         transaction?.occurredAt ?? Date(timeIntervalSince1970: (receipt.receivedAt ?? 0) / 1000)
     }

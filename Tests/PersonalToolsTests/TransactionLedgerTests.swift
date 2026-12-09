@@ -18,7 +18,7 @@ final class TransactionLedgerTests: XCTestCase {
         XCTAssertFalse(try ledger.record(receipt, deliveryID: "a"))
         XCTAssertFalse(try ledger.record(receipt, deliveryID: "b"), "the same bank reference arriving again")
 
-        let stored = try vault.loadEntries()
+        let stored = try vault.loadContents().entries
         XCTAssertEqual(stored.map(\.id), ["a"])
         XCTAssertEqual(stored.first?.transaction?.source, "id.blu/qris")
         let onDisk = try Data(contentsOf: file)
@@ -27,9 +27,9 @@ final class TransactionLedgerTests: XCTestCase {
 
     func testAFileWhoseKeyIsGoneIsNotOverwritten() throws {
         let file = temporaryFile()
-        try EncryptedFileTransactionVault(file: file, keys: MemoryKeyStore()).saveEntries([])
+        try EncryptedFileTransactionVault(file: file, keys: MemoryKeyStore()).saveContents(LedgerContents())
         let orphan = EncryptedFileTransactionVault(file: file, keys: MemoryKeyStore())
-        XCTAssertThrowsError(try orphan.loadEntries())
+        XCTAssertThrowsError(try orphan.loadContents())
         XCTAssertThrowsError(try makeLedger(vault: orphan).record(try fixtureReceipt("qris"), deliveryID: "a"))
     }
 
@@ -37,7 +37,7 @@ final class TransactionLedgerTests: XCTestCase {
         let vault = EncryptedFileTransactionVault(file: temporaryFile(), keys: MemoryKeyStore())
         let empty = TransactionLedger(vault: vault, makeReader: { TransactionReader(extractors: []) })
         try empty.record(try fixtureReceipt("refund"), deliveryID: "r")
-        XCTAssertNil(try vault.loadEntries().first?.transaction)
+        XCTAssertNil(try vault.loadContents().entries.first?.transaction)
 
         let ledger = makeLedger(vault: vault)
         ledger.reload()
