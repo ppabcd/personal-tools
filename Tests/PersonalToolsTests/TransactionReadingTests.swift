@@ -67,7 +67,7 @@ final class TransactionReadingTests: XCTestCase {
         XCTAssertThrowsError(try TransactionCipher.open(delivery.envelope, with: Curve25519.KeyAgreement.PrivateKey()))
     }
 
-    private static let workerSealedReceipt = """
+    static let workerSealedReceipt = """
     {"id":"d3","kind":"transaction","receivedAt":1765000000000,"expiresAt":1765604800000,"envelope":{"v":3,
     "epk":"QGlKz1y/VFgb6jr7L6cdyAwlmTeF1Hmwviv7kUpiaFw=","nonce":"loBoawpE698i5+4f",
     "ct":"G0f6QnBuvneN9GrvAp1ka06MyYCVgT/ynvrymCMoy2TWshsWFSgJYNQYEec9AWMKWsAKEBdVCbogqMJjvWellXA1QoMceWNkUnrWCedjVYNxh+Wea/LTioSYmhrL5YZFYUlBwXpGq01h1Y3mutM6nqWFijOQlsBbgbrV+0bJmifUL5twwDSAVJUJz1w/K37Orzap6FRKWn5JpPZKUDjxJtNIwefISCMOvuPuMH/zBO3A/t5TTW5u7+RbTW3ohmrhpXZ56i+IC+lCQI1u91OAKSksuD3V"}}

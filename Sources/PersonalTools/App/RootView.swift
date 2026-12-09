@@ -6,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var appLock: AppLock
     @EnvironmentObject private var cloudflareSetup: CloudflareSetupSession
+    @EnvironmentObject private var availability: ToolAvailability
     @State private var selectedTool = Tool.twoFactor
     @State private var settingsError: String?
     @State private var isShowingBrowserExtension = false
@@ -29,6 +30,7 @@ struct RootView: View {
         }
         .frame(width: Self.popoverSize.width, height: Self.popoverSize.height)
         .onChange(of: popoverController.presentationCount, prepareForPresentation)
+        .onChange(of: availability.isMoneyEnabled) { leaveUnavailableTool() }
     }
 
     private var header: some View {
@@ -71,6 +73,10 @@ struct RootView: View {
         case .transactions: TransactionsView()
         case .devToolbox: DevToolboxView(initialInput: devToolboxInput)
         }
+    }
+
+    private func leaveUnavailableTool() {
+        if !availability.isAvailable(selectedTool) { selectedTool = .twoFactor }
     }
 
     private func prepareForPresentation() {

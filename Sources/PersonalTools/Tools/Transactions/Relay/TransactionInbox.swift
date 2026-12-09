@@ -7,12 +7,17 @@ import Foundation
 @MainActor
 final class TransactionInbox {
     private let ledger: TransactionLedger
+    private let isEnabled: () -> Bool
 
-    init(ledger: TransactionLedger) {
+    init(ledger: TransactionLedger, isEnabled: @escaping () -> Bool = { true }) {
         self.ledger = ledger
+        self.isEnabled = isEnabled
     }
 
+    /// With Money turned off nothing is recorded or acknowledged: the relay keeps the sealed
+    /// receipt until it expires, so turning Money back on within seven days loses nothing.
     func receive(_ delivery: RelayDelivery, relay config: EmailRelayConfig) {
+        guard isEnabled() else { return }
         do {
             let privateKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: config.privateKeyRaw)
             var receipt = try TransactionCipher.open(delivery.envelope, with: privateKey)

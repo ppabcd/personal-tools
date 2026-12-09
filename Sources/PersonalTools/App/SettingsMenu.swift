@@ -7,6 +7,7 @@ struct SettingsMenu: View {
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var appLock: AppLock
     @EnvironmentObject private var updater: AppUpdater
+    @EnvironmentObject private var availability: ToolAvailability
 
     var body: some View {
         Menu {
@@ -15,6 +16,7 @@ struct SettingsMenu: View {
                 .disabled(appLock.isLocked || !appLock.requiresAuthentication)
             Divider()
             Button("Browser Extension…", action: onShowBrowserExtension)
+            Toggle("Money Tab", isOn: $availability.isMoneyEnabled)
             Toggle("Open at Login", isOn: launchAtLoginBinding)
             Text("Open with \(HotKeyShortcut.openPopover.displayText)")
             Divider()

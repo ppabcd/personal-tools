@@ -30,10 +30,11 @@ enum Tool: String, CaseIterable, Identifiable {
 
 struct ToolPicker: View {
     @Binding var selection: Tool
+    @EnvironmentObject private var availability: ToolAvailability
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(Tool.allCases) { tool in
+            ForEach(Tool.allCases.filter(availability.isAvailable)) { tool in
                 Button { selection = tool } label: { tab(for: tool) }
                     .buttonStyle(.plain)
                     .help(tool.title)

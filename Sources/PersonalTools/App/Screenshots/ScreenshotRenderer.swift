@@ -96,6 +96,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
             .environmentObject(backup)
             .environmentObject(feed)
             .environmentObject(sampleLedger())
+            .environmentObject(ToolAvailability(preferences: preferences))
             .environmentObject(CloudflareSetupSession(feed: feed, backup: backup, store: store))
             .environmentObject(RelayAutoUpdater(feed: feed))
             .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))

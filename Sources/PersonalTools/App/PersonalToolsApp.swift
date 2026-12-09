@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popoverController: PopoverController?
     private var openShortcut: GlobalHotKey?
     private var lockObservation: AnyCancellable?
+    private let availability = ToolAvailability()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StandardEditMenu.install()
@@ -45,8 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ledger = startFeed(emailCodeFeed)
         let relayUpdates = startRelayUpdates(for: emailCodeFeed)
         let accountStore = AccountStore(vault: vault)
-        let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
-        browserIntegration.resumeIfEnabled()
+        let browserIntegration = startBrowserIntegration(vault: vault, appLock: appLock, popover: popoverController)
         let cloudflareSetup = CloudflareSetupSession(feed: emailCodeFeed, backup: backupService, store: accountStore)
         lockObservation = appLock.$isLocked.filter { $0 }.sink { _ in cloudflareSetup.hideRecoveryKey() }
         popoverController.showContent(
@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(backupService)
                 .environmentObject(emailCodeFeed)
                 .environmentObject(ledger)
+                .environmentObject(availability)
                 .environmentObject(cloudflareSetup)
                 .environmentObject(browserIntegration)
                 .environmentObject(relayUpdates)
@@ -88,7 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !simulated.isEmpty { vault = ReceiptSimulation.sandboxVault() }
         #endif
         let ledger = TransactionLedger(vault: vault)
-        let inbox = TransactionInbox(ledger: ledger)
+        let availability = self.availability
+        let inbox = TransactionInbox(ledger: ledger, isEnabled: { availability.isMoneyEnabled })
         feed.onTransactionDelivery = { inbox.receive($0, relay: $1) }
         #if DEBUG
         // A simulation stays off the relay: no Keychain prompt, no competing with the installed app.
@@ -99,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         feed.start()
         return ledger
+    }
+
+    private func startBrowserIntegration(vault: AccountVault, appLock: AppLock, popover: PopoverController) -> BrowserIntegration {
+        let integration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popover))
+        integration.resumeIfEnabled()
+        return integration
     }
 
     /// Copies through the same concealed, self-clearing clipboard as the popover does.
