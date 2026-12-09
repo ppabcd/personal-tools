@@ -27,10 +27,45 @@ final class TransactionReadingTests: XCTestCase {
         XCTAssertNil(DateReading(locale: indonesian).date(in: "kemarin"))
     }
 
+    func testDatesWithSeparatorsAndEnglishMonthsInAnIndonesianTemplate() throws {
+        var locale = TemplateLocale(preset: "id-ID")
+        locale.dateFormats = ["dd MMMM yyyy, HH:mm:ss", "dd MMM yyyy, HH:mm:ss"]
+        let reading = DateReading(locale: locale.resolved)
+        let expected = try jakartaDate(DateComponents(year: 2026, month: 12, day: 1, hour: 15, minute: 20, second: 8))
+        XCTAssertEqual(reading.date(in: "01 Desember 2026 , 15:20:08 WIB"), expected)
+        XCTAssertEqual(reading.date(in: "01 Dec 2026 | 15:20:08 WIB"), expected)
+        XCTAssertEqual(reading.date(in: "01 Des 2026, 15:20:08 WIB"), expected)
+    }
+
+    func testEmailDateHeaders() throws {
+        let expected = try jakartaDate(DateComponents(year: 2026, month: 12, day: 2, hour: 18, minute: 21, second: 5))
+        XCTAssertEqual(DateReading.emailDate(in: "Wed, 2 Dec 2026 18:21:05 +0700 (WIB)"), expected)
+        XCTAssertEqual(DateReading.emailDate(in: "Wed, 02 Dec 2026 11:21:05 +0000"), expected)
+        XCTAssertNil(DateReading.emailDate(in: ""))
+    }
+
     func testAccountsKeepTheirLastFourDigits() {
         XCTAssertEqual(AccountReading.lastFour(of: "•••• •••• •••• 0001"), "0001")
         XCTAssertEqual(AccountReading.lastFour(of: "0000 1111 22"), "1122")
         XCTAssertNil(AccountReading.lastFour(of: "*12"))
+    }
+
+    func testMaskedAccountsKeepOnlyTheDigitsAfterTheMask() {
+        XCTAssertEqual(AccountReading.lastFour(of: "0000xxxx01"), "01")
+        XCTAssertEqual(AccountReading.lastFour(of: "BUDI - 0000****01"), "01")
+        XCTAssertEqual(AccountReading.lastFour(of: "0000****01 - BUDI - IDR/TAHAPAN"), "01")
+        XCTAssertEqual(AccountReading.lastFour(of: "0000 **** **** 001"), "001")
+        XCTAssertEqual(AccountReading.lastFour(of: "Pocket • 000011112222"), "2222")
+    }
+
+    func testSameRowValuesKeepTheirLines() {
+        let nodes = [
+            threeColumnCell("To", row: 2, column: 0), threeColumnCell("SITI", row: 2, column: 2),
+            threeColumnCell("BANK • 0001", row: 2, column: 2),
+        ]
+        let text = receiptText(nodes, layout: ReceiptLayout(values: .sameRow), labels: ["To"])
+        XCTAssertEqual(text.valueLines(forLabel: "To"), ["SITI", "BANK • 0001"])
+        XCTAssertEqual(text.value(forLabel: "To"), "SITI BANK • 0001")
     }
 
     func testFollowingValuesStopAtKnownLabelsAndAtANewTableRow() {
@@ -72,6 +107,12 @@ final class TransactionReadingTests: XCTestCase {
     "epk":"QGlKz1y/VFgb6jr7L6cdyAwlmTeF1Hmwviv7kUpiaFw=","nonce":"loBoawpE698i5+4f",
     "ct":"G0f6QnBuvneN9GrvAp1ka06MyYCVgT/ynvrymCMoy2TWshsWFSgJYNQYEec9AWMKWsAKEBdVCbogqMJjvWellXA1QoMceWNkUnrWCedjVYNxh+Wea/LTioSYmhrL5YZFYUlBwXpGq01h1Y3mutM6nqWFijOQlsBbgbrV+0bJmifUL5twwDSAVJUJz1w/K37Orzap6FRKWn5JpPZKUDjxJtNIwefISCMOvuPuMH/zBO3A/t5TTW5u7+RbTW3ohmrhpXZ56i+IC+lCQI1u91OAKSksuD3V"}}
     """
+
+    private func jakartaDate(_ components: DateComponents) throws -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Jakarta"))
+        return try XCTUnwrap(calendar.date(from: components))
+    }
 
     private func node(_ text: String, row: Int, columns: Int = 1) -> ReceiptTextNode {
         ReceiptTextNode(text: text, row: row, column: 0, columns: columns)

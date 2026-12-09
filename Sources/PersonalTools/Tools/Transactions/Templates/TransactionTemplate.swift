@@ -31,6 +31,8 @@ struct TransactionTemplate: Decodable {
         let kind: Transaction.Kind
         let subject: String
         let requires: [String]
+        /// Replaces the template's layout for this variant (sentence receipts next to tables).
+        var layout: ReceiptLayout?
         let fields: [String: FieldRule]
     }
 }
@@ -73,13 +75,24 @@ struct FieldRule: Decodable {
         case to
     }
 
+    /// An email header a field reads instead of the receipt text.
+    enum Header: String, Decodable {
+        /// The Date header (RFC 2822), for receipts that don't write the time in their text.
+        case date
+    }
+
     let type: ValueType
     var labels: [String]?
     /// A label written as a pattern; a named group "currency" gives the value's currency.
     var labelPattern: String?
     var party: PartySide?
+    /// Which node of the value (0-based): a party table line, or one line of a labelled value
+    /// that holds several, such as a name above an account number.
     var line: Int?
+    var header: Header?
     var optional: Bool?
     /// Values that mean "nothing here", such as "-".
     var empty: [String]?
+    /// The only values this variant accepts; any other (a "Failed" status) means it doesn't fit.
+    var oneOf: [String]?
 }

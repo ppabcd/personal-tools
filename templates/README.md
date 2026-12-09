@@ -41,10 +41,15 @@ templates/
 - `locale`: `preset` is `id-ID` (IDR, `1.234,56`, Asia/Jakarta, Indonesian month names) or `en-ID`
   (IDR, `1,234.56`, English month names). Override `currency`, `grouping`, `decimal`, `timeZone`,
   `language` or `dateFormats` (Unicode date patterns) as needed. A trailing `WIB`/`WITA`/`WIT` is ignored.
+  Dates are tried in the template's language and then in English (BRI writes `Desember` in one receipt
+  and `Dec` in the next). ` | ` and ` , ` between date and time are read as `, `, so write `dd MMM yyyy, HH:mm:ss`.
 - `layout.values`:
   - `following`: the value is the nodes after the label, up to the next known label, within the same
     table row, at most 4 nodes (blu: `<div>Total</div><span>Rp</span><span>27.000</span><span>,00</span>`).
+    This also reads sentences: `Your outgoing transfer of <b>Rp25.000</b> to <b>NAME</b> has been reversed.`
+    with the labels `Your outgoing transfer of`, `to` and (in `layout.labels`) `has been reversed.`.
   - `sameRow`: the label is a row's first cell and the value its last cell (BCA: `Label | : | Value`).
+    A cell holding several nodes (a name above an account number) gives a value of several lines.
 - `layout.labels`: labels no field reads that must still end the value before them (`following` only).
 - `layout.stopAt`: reading stops at the first node with one of these texts (where the footer starts).
 - `layout.parties`: a "from → to" table without labels. Fields read it with `party` + `line`.
@@ -52,14 +57,24 @@ templates/
 - `variants[].subject`: a regular expression for the whole subject (`^…$`).
 - `variants[].requires`: labels that tell this variant apart from the others. Labels always match the
   whole node text exactly: `Total` does not match `Total Bayar`.
+- `variants[].layout`: replaces the template's `layout` for this variant, for a bank that sends tables
+  and sentences from the same address (Bank Jago).
 - `variants[].fields`: by name. `amount` (money) and `occurredAt` (date) are required in every variant.
   `counterparty`, `card`/`account` (the owner's own, shown as `instrument`), `reference` and `channel`
   are the transaction's main fields. Any other name is kept as an extra (`fee`, `total`, `billAmount`, …).
-  - `type`: `money`, `date`, `text`, or `account` (kept as its last four digits).
+  - `type`: `money`, `date`, `text`, or `account`. An account keeps only its visible end: when it is
+    masked (a run of `*`, `•` or `x`), the digits after the last mask (`0000xxxx01` → `01`, at most
+    four); otherwise its last four digits (`Pocket • 000011112222` → `2222`; a lone `•` is no mask).
   - `labels`: tried in order. Or `labelPattern`: a regular expression for the label, where a named
     group `currency` sets the currency (`"^Nominal dalam (?<currency>[A-Z]{3})$"`).
+  - `line` (0-based) with `labels`: one line of a value that holds several (Jago `To`: line 0 is the
+    name, line 1 `BANK • 0000111122`).
   - `party`: `from` or `to`, with `line` (0-based) in that column of the party table.
+  - `header`: `"date"` reads the email's Date header (RFC 2822) instead of the receipt text, for
+    receipts that don't write when they happened. Use it with `"type": "date"`.
   - `optional`: true when some receipts don't have it. `empty`: values meaning "none", like `["-"]`.
+  - `oneOf`: the only values this variant accepts. Any other value (BCA `Status`: `Failed`) means the
+    variant doesn't fit, so no transaction is read. The field is still kept as an extra.
 
 ## Adding a bank
 

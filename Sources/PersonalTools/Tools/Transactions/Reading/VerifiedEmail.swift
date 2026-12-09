@@ -7,6 +7,8 @@ struct VerifiedEmail {
     let from: String
     let domain: String
     let subject: String
+    /// The Date header as written (RFC 2822), for receipts without a time in their text.
+    let dateHeader: String
     let receivedAt: Date
     let nodes: [ReceiptTextNode]
     /// False when the Worker sent the raw email or cut it short: readings from it need a look.
@@ -16,6 +18,7 @@ struct VerifiedEmail {
         from = receipt.from.lowercased()
         domain = receipt.domain.lowercased()
         subject = receipt.subject
+        dateHeader = receipt.date
         receivedAt = Date(timeIntervalSince1970: (receipt.receivedAt ?? 0) / 1000)
         nodes = receipt.nodes ?? Self.lineNodes(fromRaw: receipt.raw ?? "")
         isComplete = receipt.nodes != nil && receipt.truncated != true

@@ -20,7 +20,8 @@ struct TemplateExtractor: TransactionExtractor {
 
     func extract(from email: VerifiedEmail) -> Transaction? {
         for variant in template.variants where Self.subject(email.subject, matches: variant.subject) {
-            let text = ReceiptText(email: email, layout: template.layout, fieldLabels: Self.labels(in: template))
+            let layout = variant.layout ?? template.layout
+            let text = ReceiptText(email: email, layout: layout, fieldLabels: Self.labels(in: template))
             guard variant.requires.allSatisfy(text.contains(label:)) else { continue }
             let reading = VariantReading(variant: variant, text: text, locale: locale)
             if let transaction = reading.transaction(source: "\(template.id)/\(variant.id)") { return transaction }
@@ -48,17 +49,20 @@ private struct VariantReading {
     func transaction(source: String) -> Transaction? {
         var values: [String: TransactionValue] = [:]
         for (name, rule) in variant.fields {
-            let value = self.value(of: rule)
+            let found = rawValue(of: rule)
+            if let allowed = rule.oneOf, let found, !allowed.contains(found.text) { return nil }
+            let value = found.flatMap { self.value(of: rule, found: $0) }
             if value == nil && rule.optional != true { return nil }
             values[name] = value
         }
         return Self.transaction(kind: variant.kind, values: values, source: source)
     }
 
-    private func value(of rule: FieldRule) -> TransactionValue? {
-        guard let found = rawValue(of: rule), !(rule.empty ?? []).contains(found.text) else { return nil }
+    private func value(of rule: FieldRule, found: (text: String, currency: String?)) -> TransactionValue? {
+        guard !(rule.empty ?? []).contains(found.text) else { return nil }
         switch rule.type {
         case .money: return MoneyReading(locale: locale).money(in: found.text, currency: found.currency).map(TransactionValue.money)
+        case .date where rule.header == .date: return DateReading.emailDate(in: found.text).map(TransactionValue.date)
         case .date: return DateReading(locale: locale).date(in: found.text).map(TransactionValue.date)
         case .text: return .text(found.text)
         case .account: return AccountReading.lastFour(of: found.text).map(TransactionValue.text)
@@ -66,15 +70,20 @@ private struct VariantReading {
     }
 
     private func rawValue(of rule: FieldRule) -> (text: String, currency: String?)? {
-        if let side = rule.party {
-            let lines = text.partyLines(side)
-            let line = rule.line ?? 0
-            return lines.indices.contains(line) ? (lines[line], nil) : nil
+        if rule.header == .date { return text.dateHeader.isEmpty ? nil : (text.dateHeader, nil) }
+        if let side = rule.party { return Self.line(rule.line ?? 0, of: text.partyLines(side)).map { ($0, nil) } }
+        if let line = rule.line {
+            let lines = rule.labels?.lazy.compactMap(text.valueLines(forLabel:)).first
+            return lines.flatMap { Self.line(line, of: $0) }.map { ($0, nil) }
         }
         if let label = rule.labels?.lazy.compactMap(text.value(forLabel:)).first { return (label, nil) }
         guard let pattern = rule.labelPattern.flatMap({ try? NSRegularExpression(pattern: $0) }),
               let match = text.value(forLabelMatching: pattern) else { return nil }
         return (match.value, Self.currency(in: match.label, pattern: pattern))
+    }
+
+    private static func line(_ index: Int, of lines: [String]) -> String? {
+        lines.indices.contains(index) ? lines[index] : nil
     }
 
     private static func currency(in label: String, pattern: NSRegularExpression) -> String? {

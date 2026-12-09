@@ -22,22 +22,45 @@ struct MoneyReading {
     }
 }
 
-/// Parses receipt dates with the template's formats, in its language and time zone. A trailing
-/// zone name such as "WIB" is dropped first: the template's time zone already says the same.
+/// Parses receipt dates with the template's formats in its time zone, first in its language and then
+/// in English (one bank writes "Desember" in one receipt and "Dec" in the next). A trailing zone
+/// name such as "WIB" is dropped first: the template's time zone already says the same.
 struct DateReading {
     let locale: ResolvedLocale
 
     func date(in text: String) -> Date? {
-        let cleaned = Self.withoutZoneName(text.replacingOccurrences(of: " ,", with: ","))
+        let cleaned = Self.withoutZoneName(Self.withPlainSeparators(text))
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: locale.language)
         formatter.timeZone = locale.timeZone
         formatter.isLenient = false
-        for format in locale.dateFormats {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: cleaned) { return date }
+        let languages = locale.language == "en" ? ["en"] : [locale.language, "en"]
+        for language in languages {
+            formatter.locale = Locale(identifier: language)
+            if let date = Self.date(in: cleaned, formats: locale.dateFormats, formatter: formatter) { return date }
         }
         return nil
+    }
+
+    /// An email Date header such as "Wed, 2 Dec 2026 18:21:05 +0700 (WIB)".
+    static func emailDate(in text: String) -> Date? {
+        let withoutComment = text.replacingOccurrences(of: #"\s*\([^)]*\)\s*$"#, with: "", options: .regularExpression)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let formats = ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm Z"]
+        return date(in: withoutComment.trimmingCharacters(in: .whitespaces), formats: formats, formatter: formatter)
+    }
+
+    private static func date(in text: String, formats: [String], formatter: DateFormatter) -> Date? {
+        for format in formats {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    /// "09 Oct 2026 | 08:36:01" and "09 Oktober 2026 , 08:36:01" both become "09 … 2026, 08:36:01".
+    private static func withPlainSeparators(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\s*[|,]\s*"#, with: ", ", options: .regularExpression)
     }
 
     private static func withoutZoneName(_ text: String) -> String {
@@ -48,9 +71,22 @@ struct DateReading {
 }
 
 enum AccountReading {
-    /// The last four digits of a masked or full account or card number.
+    /// A run of mask characters ("••••", "****", "xxxx"). A lone "•" is a separator ("Pocket • 1234").
+    private static let mask = try? NSRegularExpression(pattern: "[*•x]{2,}")
+
+    /// The visible end of an account or card number, at most four digits: the digit group after the
+    /// last mask when it is masked ("1234****56" -> "56"), otherwise the last four digits.
     static func lastFour(of text: String) -> String? {
+        if let group = digitsAfterLastMask(in: text) { return String(group.suffix(4)) }
         let digits = text.filter(\.isNumber)
         return digits.count >= 4 ? String(digits.suffix(4)) : nil
+    }
+
+    private static func digitsAfterLastMask(in text: String) -> Substring? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = mask?.matches(in: text, range: range).last,
+              let end = Range(match.range, in: text)?.upperBound else { return nil }
+        let group = text[end...].drop { !$0.isNumber }.prefix(while: \.isNumber)
+        return group.isEmpty ? nil : group
     }
 }

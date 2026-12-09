@@ -11,12 +11,15 @@ struct ReceiptText {
     let nodes: [ReceiptTextNode]
     let layout: ReceiptLayout
     let knownLabels: Set<String>
+    /// The email's Date header, as the Worker passed it on.
+    let dateHeader: String
 
     init(email: VerifiedEmail, layout: ReceiptLayout, fieldLabels: Set<String>) {
         let stops = Set(layout.stopAt ?? [])
         nodes = Array(email.nodes.prefix { !stops.contains($0.text) })
         self.layout = layout
         knownLabels = fieldLabels.union(layout.labels ?? [])
+        dateHeader = email.dateHeader
     }
 
     func contains(label: String) -> Bool {
@@ -25,15 +28,20 @@ struct ReceiptText {
 
     /// The value after the first node whose text is `label`, or nil when there is none or it's empty.
     func value(forLabel label: String) -> String? {
+        valueLines(forLabel: label).map { $0.joined(separator: " ") }
+    }
+
+    /// The nodes of that value, one per line, such as a name above an account number.
+    func valueLines(forLabel label: String) -> [String]? {
         guard let index = nodes.firstIndex(where: { $0.text == label }) else { return nil }
-        return value(at: index)
+        return valueLines(at: index)
     }
 
     /// The first label matching `pattern`, with its value.
     func value(forLabelMatching pattern: NSRegularExpression) -> (label: String, value: String)? {
         for (index, node) in nodes.enumerated() where pattern.firstMatch(in: node.text, range: node.fullRange) != nil {
-            guard let value = value(at: index) else { continue }
-            return (node.text, value)
+            guard let lines = valueLines(at: index) else { continue }
+            return (node.text, lines.joined(separator: " "))
         }
         return nil
     }
@@ -46,10 +54,10 @@ struct ReceiptText {
         return nodes.filter { $0.row == row && $0.column == column }.map(\.text)
     }
 
-    private func value(at labelIndex: Int) -> String? {
+    private func valueLines(at labelIndex: Int) -> [String]? {
         let parts = layout.values == .sameRow ? sameRowValue(at: labelIndex) : followingValue(at: labelIndex)
-        let joined = parts.filter { $0 != ":" }.joined(separator: " ")
-        return joined.isEmpty ? nil : joined
+        let lines = parts.filter { $0 != ":" }
+        return lines.isEmpty ? nil : lines
     }
 
     /// Nodes after the label up to the next known label, all in the first value node's table row

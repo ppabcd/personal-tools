@@ -64,6 +64,28 @@ final class TransactionTemplateTests: XCTestCase {
         XCTAssertNil(reader.transaction(from: VerifiedEmail(receipt: receipt)))
     }
 
+    func testAValueOutsideOneOfMeansTheVariantDoesNotFit() throws {
+        var receipt = try fixtureReceipt("id/bca/fixtures/qris")
+        receipt.nodes = receipt.nodes?.map { $0.text == "Successful" ? ReceiptTextNode(text: "Failed", row: $0.row, column: $0.column, columns: $0.columns) : $0 }
+        let reader = TransactionReader(extractors: templates().map(TemplateExtractor.init(template:)))
+        XCTAssertNil(reader.transaction(from: VerifiedEmail(receipt: receipt)))
+    }
+
+    func testAHeaderDateFieldNeedsTheDateHeader() throws {
+        let receipt = try fixtureReceipt("id/jago/fixtures/debit-card")
+        let undated = SealedReceipt(from: receipt.from, domain: receipt.domain, subject: receipt.subject, date: "", nodes: receipt.nodes)
+        let reader = TransactionReader(extractors: templates().map(TemplateExtractor.init(template:)))
+        XCTAssertNotNil(reader.transaction(from: VerifiedEmail(receipt: receipt)))
+        XCTAssertNil(reader.transaction(from: VerifiedEmail(receipt: undated)))
+    }
+
+    func testOtherMailFromABankSenderIsNotRead() throws {
+        let receipt = try fixtureReceipt("id/bri/fixtures/transfer-bri")
+        let notice = SealedReceipt(from: receipt.from, domain: receipt.domain, subject: "Kode OTP BRImo", date: receipt.date, nodes: receipt.nodes)
+        let reader = TransactionReader(extractors: templates().map(TemplateExtractor.init(template:)))
+        XCTAssertNil(reader.transaction(from: VerifiedEmail(receipt: notice)))
+    }
+
     func testIncompleteReceiptsAreMarkedForReview() throws {
         var receipt = try fixtureReceipt("id/blu/fixtures/refund")
         receipt.truncated = true
