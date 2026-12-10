@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notifier = CodeNotifier()
         let emailCodeFeed = EmailCodeFeed(vault: EmailRelayConfigVault(), notifier: notifier)
         emailCodeFeed.start()
+        let relayUpdates = RelayAutoUpdater(feed: emailCodeFeed)
+        Task { await relayUpdates.updateIfNeeded() }
         let accountStore = AccountStore(vault: vault)
         let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
         browserIntegration.resumeIfEnabled()
@@ -57,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(emailCodeFeed)
                 .environmentObject(cloudflareSetup)
                 .environmentObject(browserIntegration)
+                .environmentObject(relayUpdates)
                 .environmentObject(startUpdates(announcingWith: notifier))
         )
         registerOpenShortcut(toggling: popoverController)

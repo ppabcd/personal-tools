@@ -26,6 +26,8 @@ struct EmailRelayConnectionView: View {
                 RelaySendersSection()
                 gmailSteps
                 Divider()
+                RelayAutoUpdateSection()
+                Divider()
                 maintenance
                 if let failure { ErrorBanner(message: failure) }
             }

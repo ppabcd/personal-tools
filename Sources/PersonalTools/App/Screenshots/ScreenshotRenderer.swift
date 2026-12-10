@@ -95,6 +95,7 @@ final class ScreenshotRenderer: NSObject, NSApplicationDelegate {
             .environmentObject(backup)
             .environmentObject(feed)
             .environmentObject(CloudflareSetupSession(feed: feed, backup: backup, store: store))
+            .environmentObject(RelayAutoUpdater(feed: feed))
             .environmentObject(BrowserIntegration(bridge: bridge, preferences: preferences))
             .environmentObject(AppUpdater(preferences: preferences))
             .environment(\.locale, Locale(identifier: "en_US"))

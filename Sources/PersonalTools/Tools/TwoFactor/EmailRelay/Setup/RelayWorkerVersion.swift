@@ -5,9 +5,11 @@ import Foundation
 /// can offer an update. Only a hint for the owner: nothing security-relevant depends on it.
 enum RelayWorkerVersion {
     private static let deployedPreference = "deployedRelayWorker"
+    static let deployedNotification = Notification.Name("id.rezajuliandri.personaltools.relay-worker-deployed")
 
     static func recordDeployed(_ modules: [WorkerModule], in preferences: UserDefaults = .standard) {
         preferences.set(fingerprint(of: modules), forKey: deployedPreference)
+        NotificationCenter.default.post(name: deployedNotification, object: nil)
     }
 
     /// True when the bundled Worker differs from the last one this Mac deployed, or none was recorded.

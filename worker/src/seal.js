@@ -1,8 +1,11 @@
-// Seals a payload so only the Mac can open it: ephemeral X25519 key agreement with the Mac's
-// public key, HKDF-SHA256, then AES-256-GCM. The Mac mirrors this with CryptoKit.
+// Seals a payload so only the Mac can open it: the JSON is deflated (raw DEFLATE), then
+// ephemeral X25519 key agreement with the Mac's public key, HKDF-SHA256 and AES-256-GCM.
+// The Mac mirrors this with CryptoKit (EmailCodeCipher.swift). Version 2 carries the whole
+// email; version 1 (code already extracted here) is still read by the Mac.
 // X25519 isn't post-quantum, which is fine here: a code is worthless minutes after it arrives.
 
-const INFO = new TextEncoder().encode("personal-tools email-otp v1");
+const VERSION = 2;
+const INFO = new TextEncoder().encode("personal-tools email-otp v2");
 const NONCE_BYTES = 12;
 
 export async function sealForRecipient(payload, recipientPublicKeyBase64) {
@@ -11,10 +14,10 @@ export async function sealForRecipient(payload, recipientPublicKeyBase64) {
   const ephemeralPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
   const messageKey = await deriveMessageKey(ephemeral.privateKey, { recipientPublicKey, ephemeralPublicKey });
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const plaintext = await deflateRaw(new TextEncoder().encode(JSON.stringify(payload)));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: INFO }, messageKey, plaintext);
   return {
-    v: 1,
+    v: VERSION,
     epk: bytesToBase64(ephemeralPublicKey),
     nonce: bytesToBase64(nonce),
     ct: bytesToBase64(new Uint8Array(ciphertext)),
@@ -35,10 +38,19 @@ async function deriveMessageKey(ephemeralPrivateKey, { recipientPublicKey, ephem
   );
 }
 
+export async function deflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 export function base64ToBytes(base64) {
   return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 }
 
 export function bytesToBase64(bytes) {
-  return btoa(String.fromCharCode(...bytes));
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+  }
+  return btoa(binary);
 }

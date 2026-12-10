@@ -89,7 +89,7 @@ final class CloudflareSetupSession: ObservableObject {
 
     /// A token Cloudflare refuses is no use to keep. A missing permission (code 9109, worded
     /// "Invalid access token") or a wrong zone doesn't count: the token itself still works.
-    private static func isRefusedToken(_ error: Error) -> Bool {
+    static func isRefusedToken(_ error: Error) -> Bool {
         (error as? CloudflareAPIError)?.isRefusedToken ?? false
     }
 

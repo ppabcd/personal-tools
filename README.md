@@ -46,13 +46,19 @@ and can copy a prompt for a browser AI agent to create it). The app then:
 2. routes an address such as `otp@your-domain` to it,
 3. gives you a Gmail filter file to import, so only OTP-looking mail is forwarded.
 
-The Worker extracts the code, encrypts it to this Mac's public key (X25519 + AES-256-GCM) and pushes it
-over a WebSocket. The email itself is never stored, and codes expire after 10 minutes. Only senders you
-list (changeable any time in the app) are accepted.
+The Worker checks the sender, then compresses the email (its first 256 KB), encrypts it to this Mac's
+public key (X25519 + AES-256-GCM) and pushes it over a WebSocket; the app reads the email and picks out
+the code. Nothing readable is stored or logged in Cloudflare, and the sealed copy is deleted after 10
+minutes. Only senders you list (changeable any time in the app) are accepted.
 
-When an app update carries a newer Worker, the Email tab shows **Update relay**. Updating needs only a
-new API token: the address, key and sender list stay as they are. Choose **Start over** in the same
-screen to change the domain or address.
+Because reading the email happens in the app, most improvements arrive with ordinary app updates.
+When an update does carry a newer Worker:
+
+- with **Relay Updates** turned on (Email tab → ⚙️), the app deploys it by itself. This keeps a
+  limited Cloudflare API token in the login Keychain: give it only *Account · Workers Scripts · Edit*
+  and *Zone · Zone · Read*. Turn it off any time; a token Cloudflare refuses is removed.
+- otherwise the Email tab shows **Update relay**, which needs only a new API token: the address, key
+  and sender list stay as they are. Choose **Start over** in the same screen to change the domain or address.
 
 ### Browser extension
 
@@ -86,7 +92,8 @@ The download is installed only if it carries a valid signature from the project'
 public half is built into the app: a file swapped on GitHub or in transit is refused. The check
 sends only an anonymous request to GitHub's API.
 
-After an update, the relay Worker is updated separately with **Update relay** in the Email tab.
+The relay Worker in your Cloudflare account follows on its own if **Relay Updates** is on; otherwise
+with **Update relay** in the Email tab.
 
 ## Security model
 
@@ -97,6 +104,9 @@ After an update, the relay Worker is updated separately with **Update relay** in
 - The popover is excluded from screenshots and screen sharing. Hardened runtime.
 - Cloudflare API tokens are used for setup and not stored, unless you tick "Keep on this Mac for 24 hours":
   then the token stays in the login Keychain until that day ends, you press Forget, or Cloudflare refuses it.
+- **Relay Updates** keeps a separate, limited token (Workers Scripts edit, zone read) in the login Keychain
+  until you turn it off. Anyone able to read your Keychain could change the relay Worker with it; they
+  could already read your 2FA secrets and relay key, so the extra exposure is small.
 - A failed Keychain read blocks all writes, so a bad read can never wipe stored accounts.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).

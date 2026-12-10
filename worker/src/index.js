@@ -1,18 +1,18 @@
 // Personal Tools OTP relay, deployed into the owner's own Cloudflare account by the app.
-//   email(): forwarded OTP email -> code extracted -> sealed for the Mac -> kept ≤10 min -> pushed.
+//   email(): forwarded email from an allowed sender -> sealed whole for the Mac -> kept ≤10 min -> pushed.
+//            Reading the email and finding the code happen on the Mac, so the Worker rarely changes.
 //   fetch(): the Mac's authenticated WebSocket (/v1/stream), catch-up list (/v1/codes) and
 //            allowed-sender list (/v1/senders, GET or PUT).
-// The email itself is never stored or logged; only the sealed result is.
+// The email is never stored or logged in readable form; only the sealed copy is, for ≤10 minutes.
 
 import { DurableObject } from "cloudflare:workers";
-import { bytesToLatin1, displayable, displaySender, parseMail, topmostAuthenticationResults } from "./mail.js";
+import { bytesToLatin1, topmostAuthenticationResults } from "./mail.js";
 import { isGmailForwardingConfirmation, senderRejection, seededSenderList, validSenderList } from "./senders.js";
-import { codeInMail, gmailConfirmationLink } from "./code-extractor.js";
 import { sealForRecipient } from "./seal.js";
 
-// OTP emails are a few KB and the code sits near the top; reading less keeps CPU per email low.
-const MAX_RAW_BYTES = 64 * 1024;
-const MAX_SUBJECT_LENGTH = 200;
+// Only this much of an email is sealed for the Mac. OTP emails are a few KB, but bank receipts run
+// larger (some reach ~90 KB with the details past 60 KB), so the cap leaves them room.
+const MAX_RAW_BYTES = 256 * 1024;
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 // Pending codes kept at once; beyond this the oldest go, so a flood can't pile up on the Mac.
 const MAX_PENDING_CODES = 50;
@@ -33,18 +33,10 @@ export default {
       message.setReject(rejection);
       return;
     }
-    const mail = parseMail(raw);
     const receivedAt = Date.now();
-    const envelope = await sealForRecipient(
-      {
-        sender: displayable(displaySender(mail.from)),
-        subject: displayable(mail.subject).slice(0, MAX_SUBJECT_LENGTH),
-        code: codeInMail(mail),
-        link: isGmailForwardingConfirmation(senders) ? gmailConfirmationLink(mail) : null,
-        receivedAt,
-      },
-      env.RECIPIENT_PUBLIC_KEY,
-    );
+    // Only the Worker sees the envelope sender, so it vouches for Gmail's forwarding confirmation.
+    const confirmation = isGmailForwardingConfirmation(senders);
+    const envelope = await sealForRecipient({ raw, confirmation, receivedAt }, env.RECIPIENT_PUBLIC_KEY);
     const delivery = { id: crypto.randomUUID(), receivedAt, expiresAt: receivedAt + CODE_LIFETIME_MS, envelope };
     await inbox(env).fetch("https://inbox/deliver", { method: "POST", body: JSON.stringify(delivery) });
   },
