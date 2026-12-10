@@ -1,12 +1,34 @@
 import Foundation
 
 struct CloudflareAPIError: LocalizedError {
+    /// "Invalid access token": despite the wording, a working token without the permission (or the
+    /// account or zone) this call needs.
+    static let missingPermissionCode = 9109
+    /// The token itself is wrong, malformed or expired.
+    static let refusedTokenCodes: Set = [1000, 6003, 6111]
+
     let statusCode: Int
     let messages: [String]
+    var codes: [Int] = []
+    /// Which call failed, ids left out: "GET /zones/…/email/routing".
+    var endpoint: String?
 
     var errorDescription: String? {
         let detail = messages.isEmpty ? "HTTP \(statusCode)" : messages.joined(separator: " ")
-        return "Cloudflare: \(detail)"
+        let codeList = codes.isEmpty ? "" : " (code \(codes.map(String.init).joined(separator: ", ")))"
+        let call = endpoint.map { " at \($0)" } ?? ""
+        return "Cloudflare: \(detail)\(codeList)\(call).\(hint)"
+    }
+
+    var isMissingPermission: Bool { codes.contains(Self.missingPermissionCode) }
+
+    var isRefusedToken: Bool {
+        codes.contains(where: Self.refusedTokenCodes.contains) || (statusCode == 401 && !isMissingPermission)
+    }
+
+    private var hint: String {
+        guard isMissingPermission else { return "" }
+        return " The token works, but lacks a permission for this call, or doesn't include this account or zone."
     }
 }
 
@@ -53,11 +75,23 @@ struct CloudflareAPI {
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         let envelope = decodedEnvelope(Result.self, from: body)
         guard let envelope, envelope.success else {
-            throw CloudflareAPIError(statusCode: statusCode, messages: envelope?.errors.map(\.message) ?? [])
+            throw CloudflareAPIError(
+                statusCode: statusCode,
+                messages: envelope?.errors.map(\.message) ?? [],
+                codes: envelope?.errors.compactMap(\.code) ?? [],
+                endpoint: Self.endpointLabel(for: request)
+            )
         }
         if let result = envelope.result { return result }
         if let ignored = IgnoredResult() as? Result { return ignored }
         throw CloudflareAPIError(statusCode: statusCode, messages: ["The response had no result."])
+    }
+
+    /// The failing call without ids or query: enough to tell which permission it needs.
+    static func endpointLabel(for request: CloudflareRequest) -> String {
+        let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
+        let shortened = path.replacing(#/[a-f0-9]{32}/#, with: "…")
+        return "\(request.method) \(shortened)"
     }
 
     /// Account, zone and other ids from responses go into later request paths, so only the
@@ -100,6 +134,7 @@ struct CloudflareAPI {
 private struct ResponseEnvelope<Result: Decodable>: Decodable {
     struct Message: Decodable {
         let message: String
+        let code: Int?
     }
 
     let success: Bool
