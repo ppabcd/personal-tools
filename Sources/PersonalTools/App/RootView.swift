@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    private static let popoverSize = CGSize(width: 340, height: 460)
+    static let popoverSize = CGSize(width: 340, height: 460)
 
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var appLock: AppLock
