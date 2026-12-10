@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let browserIntegration = BrowserIntegration(bridge: browserBridge(vault: vault, appLock: appLock, popover: popoverController))
         browserIntegration.resumeIfEnabled()
         let cloudflareSetup = CloudflareSetupSession(feed: emailCodeFeed, backup: backupService, store: accountStore)
-        lockObservation = appLock.$isLocked.filter { $0 }.sink { _ in cloudflareSetup.hideRecoveryKey() }
+        followLock(appLock, notifier: notifier, setup: cloudflareSetup)
         popoverController.showContent(
             RootView()
                 .environmentObject(popoverController)
@@ -64,6 +64,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         registerOpenShortcut(toggling: popoverController)
         self.popoverController = popoverController
+    }
+
+    /// Codes in notifications follow the app lock: hidden while locked, copied only after Touch ID.
+    /// Locking also hides the recovery key and the codes already in Notification Center.
+    private func followLock(_ appLock: AppLock, notifier: CodeNotifier, setup: CloudflareSetupSession) {
+        lockObservation = appLock.$isLocked.filter { $0 }.sink { _ in
+            setup.hideRecoveryKey()
+            notifier.concealAnnounced()
+        }
+        notifier.accessGate = NotificationAccessGate(
+            isLocked: {
+                appLock.lockIfIdle()
+                return appLock.isLocked
+            },
+            unlock: { reason in
+                await appLock.unlock(reason: reason)
+                return !appLock.isLocked
+            }
+        )
     }
 
     /// Copies through the same concealed, self-clearing clipboard as the popover does.

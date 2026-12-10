@@ -87,13 +87,10 @@ final class CloudflareSetupSession: ObservableObject {
         }
     }
 
-    /// A token Cloudflare refuses is no use to keep. Missing permissions or a wrong zone don't count.
+    /// A token Cloudflare refuses is no use to keep. A missing permission (code 9109, worded
+    /// "Invalid access token") or a wrong zone doesn't count: the token itself still works.
     static func isRefusedToken(_ error: Error) -> Bool {
-        guard let apiError = error as? CloudflareAPIError else { return false }
-        let mentionsBadToken = apiError.messages.contains {
-            $0.localizedCaseInsensitiveContains("invalid") && $0.localizedCaseInsensitiveContains("token")
-        }
-        return apiError.statusCode == 401 || mentionsBadToken
+        (error as? CloudflareAPIError)?.isRefusedToken ?? false
     }
 
     private func tokenFilledChoices() -> CloudflareSetupChoices {

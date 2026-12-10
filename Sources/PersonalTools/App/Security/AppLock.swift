@@ -37,6 +37,13 @@ final class AppLock: ObservableObject {
         lastActivity = Date()
     }
 
+    /// Like relockIfIdle, but for checks the owner didn't trigger (an incoming notification), so it
+    /// doesn't count as activity and can't keep the app unlocked.
+    func lockIfIdle() {
+        guard !isLocked, Date().timeIntervalSince(lastActivity) > Self.idleTimeout else { return }
+        lock()
+    }
+
     func lock() {
         lockCount += 1
         isLocked = requiresAuthentication
