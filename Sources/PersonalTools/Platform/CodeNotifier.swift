@@ -1,21 +1,32 @@
 import AppKit
 import UserNotifications
 
-/// One notification per incoming code. Clicking it, or its Copy button, copies the code.
+/// Lets the notifier respect the app lock: whether codes may be shown now, and asking the owner.
+struct NotificationAccessGate {
+    let isLocked: @MainActor () -> Bool
+    let unlock: @MainActor (_ reason: String) async -> Bool
+}
+
+/// One notification per incoming code. Clicking it, or its Copy button, copies the code, after
+/// Touch ID when the app is locked. While locked the notification doesn't show the code or the
+/// subject (which often holds it), and the code is never stored in the notification itself.
 @MainActor
 final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let categoryID = "personal-tools.email-code"
     nonisolated private static let updateCategoryID = "personal-tools.update"
     nonisolated private static let installActionID = "install-update"
     private static let copyActionID = "copy-code"
-    nonisolated private static let codeKey = "code"
-    nonisolated private static let linkKey = "link"
 
     private let center = UNUserNotificationCenter.current()
     /// Called with the code's ID after it was copied (or its link opened) from a notification.
     var onUsed: ((String) -> Void)?
     /// Called when the owner picks "Install" on an update notification.
     var onInstallUpdate: (() -> Void)?
+    var accessGate = NotificationAccessGate(isLocked: { false }, unlock: { _ in true })
+    /// Codes with a notification out, kept in memory only.
+    private var announced: [String: EmailCode] = [:]
+    /// Notifications replaced by a concealed copy go to Notification Center without a new banner.
+    nonisolated(unsafe) private var silentlyReplacedIDs: Set<String> = []
 
     override init() {
         super.init()
@@ -42,15 +53,41 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func announce(_ emailCode: EmailCode) {
-        let content = UNMutableNotificationContent()
-        content.title = emailCode.sender
-        content.subtitle = emailCode.subject
-        content.body = body(for: emailCode)
-        content.userInfo = [Self.codeKey: emailCode.code, Self.linkKey: emailCode.confirmationLink?.absoluteString]
-            .compactMapValues { $0 }
-        content.categoryIdentifier = Self.categoryID
+        announced[emailCode.id] = emailCode
+        let content = Self.notificationContent(for: emailCode, concealed: accessGate.isLocked())
         content.sound = .default
         center.add(UNNotificationRequest(identifier: emailCode.id, content: content, trigger: nil))
+    }
+
+    /// Called when the app locks: codes already showing in Notification Center are hidden again.
+    func concealAnnounced() {
+        Task {
+            let stillShown = Set(await center.deliveredNotifications().map(\.request.identifier))
+            replaceConcealed(announced.values.filter { stillShown.contains($0.id) })
+        }
+    }
+
+    private func replaceConcealed(_ emailCodes: [EmailCode]) {
+        for emailCode in emailCodes {
+            silentlyReplacedIDs.insert(emailCode.id)
+            let content = Self.notificationContent(for: emailCode, concealed: true)
+            center.add(UNNotificationRequest(identifier: emailCode.id, content: content, trigger: nil))
+        }
+    }
+
+    static func notificationContent(for emailCode: EmailCode, concealed: Bool) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = emailCode.sender
+        content.subtitle = concealed ? "" : emailCode.subject
+        content.body = concealed ? concealedBody(for: emailCode) : body(for: emailCode)
+        content.categoryIdentifier = Self.categoryID
+        return content
+    }
+
+    private static func concealedBody(for emailCode: EmailCode) -> String {
+        if emailCode.readableCode != nil { return "Code received  ·  Click to unlock and copy" }
+        if emailCode.confirmationLink != nil { return "Confirmation link received  ·  Click to unlock and open" }
+        return "Email received  ·  Unlock Personal Tools to see it"
     }
 
     func announceUpdate(to version: String) {
@@ -61,7 +98,7 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "update-\(version)", content: content, trigger: nil))
     }
 
-    private func body(for emailCode: EmailCode) -> String {
+    private static func body(for emailCode: EmailCode) -> String {
         if let readable = emailCode.readableCode { return "\(readable)  ·  Click to copy" }
         if emailCode.confirmationLink != nil { return "Click to open the confirmation link." }
         return "No code found in this email."
@@ -69,6 +106,7 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Used or expired codes shouldn't linger in Notification Center.
     func withdraw(_ codeIDs: [String]) {
+        codeIDs.forEach { announced[$0] = nil }
         center.removeDeliveredNotifications(withIdentifiers: codeIDs)
     }
 
@@ -82,20 +120,24 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in if chosenInstall { self.onInstallUpdate?() } }
             return completionHandler()
         }
-        let payload = response.notification.request.content.userInfo
-        let code = payload[Self.codeKey] as? String
-        let link = EmailCode.confirmationLink(from: payload[Self.linkKey] as? String)
         let notificationID = response.notification.request.identifier
-        Task { @MainActor in
-            if let code {
-                SensitiveClipboard.copy(code)
-            } else if let link {
-                NSWorkspace.shared.open(link)
-            }
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID])
-            self.onUsed?(notificationID)
-        }
+        Task { @MainActor in await self.use(notificationID) }
         completionHandler()
+    }
+
+    /// Copies the code (or opens the link) only once the app is unlocked.
+    private func use(_ notificationID: String) async {
+        guard let emailCode = announced[notificationID] else { return }
+        if accessGate.isLocked() {
+            guard await accessGate.unlock("copy the code from \(emailCode.sender)") else { return }
+        }
+        if let code = emailCode.code {
+            SensitiveClipboard.copy(code)
+        } else if let link = emailCode.confirmationLink {
+            NSWorkspace.shared.open(link)
+        }
+        withdraw([notificationID])
+        onUsed?(notificationID)
     }
 
     nonisolated func userNotificationCenter(
@@ -103,6 +145,7 @@ final class CodeNotifier: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        let isReplacement = silentlyReplacedIDs.remove(notification.request.identifier) != nil
+        completionHandler(isReplacement ? [.list] : [.banner, .sound])
     }
 }
