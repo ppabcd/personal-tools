@@ -6,13 +6,16 @@ final class BackupServiceTests: XCTestCase {
     private let credentials = R2Credentials(
         accountID: String(repeating: "a", count: 32), bucket: "backups", accessKeyID: "id", secretAccessKey: "secret"
     )
-    private let accounts = [OTPAccount(label: AccountLabel(issuer: "GitHub", name: ""), secret: Data([9, 9]))]
+    private let contents = BackupContents(
+        accounts: [OTPAccount(label: AccountLabel(issuer: "GitHub", name: ""), secret: Data([9, 9]))],
+        secretEntries: [SecretEntry(title: "Bank", backupCodes: [BackupCode(text: "abc-123", isUsed: true)])]
+    )
 
     func testSetUpUploadsEncryptedBackupAndRemembersTarget() async throws {
         let storage = InMemoryStorage()
         let secrets = InMemorySecrets()
         let service = makeService(storage: storage, secrets: secrets)
-        let key = try await service.setUp(with: credentials, accounts: accounts)
+        let key = try await service.setUp(with: credentials)
         XCTAssertEqual(storage.objects.count, 1)
         XCTAssertEqual(secrets.credentials, credentials)
         XCTAssertEqual(try service.recoveryKey().rawBytes, key.rawBytes)
@@ -24,7 +27,7 @@ final class BackupServiceTests: XCTestCase {
         storage.failure = R2HTTPError(statusCode: 403)
         let secrets = InMemorySecrets()
         let service = makeService(storage: storage, secrets: secrets)
-        await XCTAssertThrowsErrorAsync(try await service.setUp(with: credentials, accounts: accounts))
+        await XCTAssertThrowsErrorAsync(try await service.setUp(with: credentials))
         XCTAssertNil(secrets.credentials)
         XCTAssertFalse(service.isConfigured)
     }
@@ -32,17 +35,17 @@ final class BackupServiceTests: XCTestCase {
     func testNewMacRestoresWithRecoveryKey() async throws {
         let storage = InMemoryStorage()
         let oldMac = makeService(storage: storage, secrets: InMemorySecrets())
-        let key = try await oldMac.setUp(with: credentials, accounts: accounts)
+        let key = try await oldMac.setUp(with: credentials)
         let newMac = makeService(storage: storage, secrets: InMemorySecrets())
         let recovered = try BackupKey(recoveryText: key.recoveryText)
         let restored = try await newMac.restoreLatest(from: BackupTarget(credentials: credentials, key: recovered))
-        XCTAssertEqual(restored, accounts)
+        XCTAssertEqual(restored, contents)
         XCTAssertTrue(newMac.isConfigured)
     }
 
     func testRestoreWithWrongKeyFailsAndConnectsNothing() async throws {
         let storage = InMemoryStorage()
-        _ = try await makeService(storage: storage, secrets: InMemorySecrets()).setUp(with: credentials, accounts: accounts)
+        _ = try await makeService(storage: storage, secrets: InMemorySecrets()).setUp(with: credentials)
         let secrets = InMemorySecrets()
         let newMac = makeService(storage: storage, secrets: secrets)
         let target = BackupTarget(credentials: credentials, key: BackupKey.generate())
@@ -52,15 +55,15 @@ final class BackupServiceTests: XCTestCase {
 
     func testSavedRecoveryKeyVerifiesAgainstLatestBackup() async throws {
         let service = makeService(storage: InMemoryStorage(), secrets: InMemorySecrets())
-        let key = try await service.setUp(with: credentials, accounts: accounts)
+        let key = try await service.setUp(with: credentials)
         let typedBack = try BackupKey(recoveryText: key.recoveryText)
-        let accountCount = try await service.verifyRecoveryKey(typedBack)
-        XCTAssertEqual(accountCount, accounts.count)
+        let opened = try await service.verifyRecoveryKey(typedBack)
+        XCTAssertEqual(opened, contents)
     }
 
     func testMistypedRecoveryKeyFailsVerification() async throws {
         let service = makeService(storage: InMemoryStorage(), secrets: InMemorySecrets())
-        let key = try await service.setUp(with: credentials, accounts: accounts)
+        let key = try await service.setUp(with: credentials)
         var mistyped = Array(key.recoveryText)
         mistyped[0] = mistyped[0] == "A" ? "B" : "A"
         let wrongKey = try BackupKey(recoveryText: String(mistyped))
@@ -70,10 +73,10 @@ final class BackupServiceTests: XCTestCase {
     func testOnlyTheNewestTenBackupsAreKept() async throws {
         let storage = InMemoryStorage()
         let service = makeService(storage: storage, secrets: InMemorySecrets())
-        _ = try await service.setUp(with: credentials, accounts: accounts)
+        _ = try await service.setUp(with: credentials)
         for _ in 0..<12 {
             try await Task.sleep(for: .milliseconds(2))
-            await service.backUpNow(accounts)
+            await service.backUpNow()
         }
         XCTAssertEqual(storage.objects.count, 10)
     }
@@ -81,7 +84,7 @@ final class BackupServiceTests: XCTestCase {
     func testDisconnectKeepsTheKey() async throws {
         let secrets = InMemorySecrets()
         let service = makeService(storage: InMemoryStorage(), secrets: secrets)
-        _ = try await service.setUp(with: credentials, accounts: accounts)
+        _ = try await service.setUp(with: credentials)
         try service.disconnect()
         XCTAssertFalse(service.isConfigured)
         XCTAssertNotNil(secrets.key)
@@ -90,7 +93,7 @@ final class BackupServiceTests: XCTestCase {
     func testOldBackupRenamedAsNewestIsRefused() async throws {
         let storage = InMemoryStorage()
         let service = makeService(storage: storage, secrets: InMemorySecrets())
-        _ = try await service.setUp(with: credentials, accounts: accounts)
+        _ = try await service.setUp(with: credentials)
         let oldBlob = try XCTUnwrap(storage.objects.values.first)
         storage.objects[BackupService.objectPrefix + "backup-29991231T235959999Z.ptbackup"] = oldBlob
         await XCTAssertThrowsErrorAsync(try await service.restoreLatest())
@@ -99,12 +102,12 @@ final class BackupServiceTests: XCTestCase {
     func testForeignNamesAreNeitherRestoredNorPruned() async throws {
         let storage = InMemoryStorage()
         let service = makeService(storage: storage, secrets: InMemorySecrets())
-        _ = try await service.setUp(with: credentials, accounts: accounts)
+        _ = try await service.setUp(with: credentials)
         let foreignName = BackupService.objectPrefix + "zzz-notes.txt"
         storage.objects[foreignName] = Data("not a backup".utf8)
         let restored = try await service.restoreLatest()
-        XCTAssertEqual(restored, accounts)
-        await service.backUpNow(accounts)
+        XCTAssertEqual(restored, contents)
+        await service.backUpNow()
         XCTAssertNotNil(storage.objects[foreignName])
     }
 
@@ -114,14 +117,23 @@ final class BackupServiceTests: XCTestCase {
         for year in 2990..<3000 {
             storage.objects[BackupService.objectPrefix + "backup-\(year)0101T000000000Z.ptbackup"] = Data()
         }
-        _ = try await service.setUp(with: credentials, accounts: accounts)
+        _ = try await service.setUp(with: credentials)
         let ownBackups = storage.objects.keys.filter { !$0.contains("backup-29") }
         XCTAssertEqual(ownBackups.count, 1)
     }
 
+    func testUnreadableContentsNeverBecomeABackup() async throws {
+        let storage = InMemoryStorage()
+        let route = BackupRoute(readContents: { throw KeychainError(status: errSecAuthFailed) }, makeStorage: { _ in storage })
+        let service = BackupService(secrets: InMemorySecrets(), route: route, preferences: .standard)
+        await XCTAssertThrowsErrorAsync(try await service.setUp(with: credentials))
+        XCTAssertTrue(storage.objects.isEmpty)
+    }
+
     private func makeService(storage: InMemoryStorage, secrets: InMemorySecrets) -> BackupService {
         let preferences = UserDefaults(suiteName: "BackupServiceTests-\(UUID().uuidString)") ?? .standard
-        return BackupService(secrets: secrets, makeStorage: { _ in storage }, preferences: preferences)
+        let route = BackupRoute(readContents: { [contents] in contents }, makeStorage: { _ in storage })
+        return BackupService(secrets: secrets, route: route, preferences: preferences)
     }
 }
 

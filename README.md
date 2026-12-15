@@ -8,7 +8,7 @@ email, and quick developer conversions. Swift, no third-party dependencies, abou
 - **2FA (TOTP)**: import from Google Authenticator, a QR code (camera, screenshot or file) or a link.
 - **Email codes**: OTP emails forwarded from Gmail reach the Mac in seconds, as a notification you click to copy.
 - **Browser extension**: on any site, one click (or ⌘⇧2) copies that site's 2FA code.
-- **Encrypted backup**: zero-knowledge backups of your 2FA accounts to your own Cloudflare R2 bucket.
+- **Encrypted backup**: zero-knowledge backups of your 2FA accounts and backup codes to your own Cloudflare R2 bucket.
 - **Dev toolbox**: JWT, JSON, Base64, URL, timestamps, hashes, UUIDs and ULIDs, all offline.
 
 Everything that touches the cloud runs in **your own Cloudflare account**. There is no shared server.
@@ -35,6 +35,16 @@ Requires macOS 14 or later, on Apple silicon or Intel.
 - **⌘1–⌘9** copy the nth account, **↑↓** select, **⌘N** add, right-click a row for more.
 - Copied codes are hidden from clipboard managers, stay on this Mac (no Universal Clipboard) and are
   cleared after 30 seconds.
+
+### Backup codes
+
+When a site asks you to save its backup codes, right-click the account → **Edit…** and paste them,
+or choose the text or PDF file the site gave you (delete that file afterwards; the app leaves it alone).
+For sites that send their codes by email or SMS, and so have no account in the 2FA
+tab, add them in the **Secrets** tab instead.
+
+They stay hidden until you click **Show**; tick each one off as you use it. They're kept in the
+Keychain and included in the encrypted R2 backup.
 
 ### Email codes
 
@@ -76,7 +86,7 @@ offered and never copied by itself, so a lookalike domain can't get a code witho
 ### R2 backup
 
 **2FA tab → cloud icon → Set Up with Cloudflare…** creates the bucket and a key limited to that one
-bucket. Accounts are encrypted on the Mac with AES-256-GCM before upload; the key never leaves the
+bucket. Accounts and secrets are encrypted on the Mac with AES-256-GCM before upload; the key never leaves the
 Mac except as the **recovery key** you write down. Restore on a new Mac with the bucket and that key.
 
 Each setup creates a new bucket token in Cloudflare; disconnecting only forgets it on this Mac.

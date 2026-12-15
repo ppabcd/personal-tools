@@ -44,6 +44,8 @@ struct OTPAccount: Codable, Identifiable, Hashable {
     var algorithm = OTPAlgorithm.sha1
     /// Sites (registrable domains, e.g. "dicoding.com") the browser extension remembered for this account.
     var websites: [String] = []
+    /// Single-use codes from the website itself, for when this account's 2FA code isn't available.
+    var backupCodes: [BackupCode] = []
 
     init(label: AccountLabel, secret: Data) {
         self.issuer = label.issuer
@@ -75,10 +77,10 @@ struct OTPAccount: Codable, Identifiable, Hashable {
 
 extension OTPAccount {
     private enum CodingKeys: String, CodingKey {
-        case id, issuer, name, secret, digits, period, algorithm, websites
+        case id, issuer, name, secret, digits, period, algorithm, websites, backupCodes
     }
 
-    /// Written by hand only so accounts saved before `websites` existed still load.
+    /// Written by hand only so accounts saved before `websites` and `backupCodes` existed still load.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -94,5 +96,6 @@ extension OTPAccount {
         }
         algorithm = try container.decode(OTPAlgorithm.self, forKey: .algorithm)
         websites = try container.decodeIfPresent([String].self, forKey: .websites) ?? []
+        backupCodes = try container.decodeIfPresent([BackupCode].self, forKey: .backupCodes) ?? []
     }
 }

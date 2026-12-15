@@ -66,6 +66,12 @@ final class SampleAccountVault: AccountVault {
     func saveAccounts(_ accounts: [OTPAccount]) throws { self.accounts = accounts }
 }
 
+/// No secrets, and nothing kept, while rendering screenshots.
+struct SampleSecretVault: SecretVault {
+    func loadEntries() throws -> [SecretEntry] { [] }
+    func saveEntries(_ entries: [SecretEntry]) throws {}
+}
+
 /// Reports a configured backup so the screenshot shows the "backed up" state; never stores anything.
 struct SampleBackupSecrets: BackupSecrets {
     func loadKey() throws -> BackupKey? { nil }
@@ -85,5 +91,9 @@ struct OfflineBackupStorage: BackupStorage {
     func download(_ objectKey: String) async throws -> Data { throw OfflineError() }
     func objectKeys(withPrefix prefix: String) async throws -> [String] { throw OfflineError() }
     func delete(_ objectKey: String) async throws { throw OfflineError() }
+}
+
+extension BackupRoute {
+    static let offlineSamples = BackupRoute(readContents: { BackupContents() }, makeStorage: { _ in OfflineBackupStorage() })
 }
 #endif

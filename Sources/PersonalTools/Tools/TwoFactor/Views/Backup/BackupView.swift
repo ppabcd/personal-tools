@@ -18,6 +18,7 @@ struct BackupView: View {
 
     @EnvironmentObject private var backup: BackupService
     @EnvironmentObject private var store: AccountStore
+    @EnvironmentObject private var secretStore: SecretStore
     @EnvironmentObject private var appLock: AppLock
     @EnvironmentObject private var popoverController: PopoverController
     @EnvironmentObject private var cloudflareSetup: CloudflareSetupSession
@@ -84,7 +85,7 @@ struct BackupView: View {
 
     private var statusActions: BackupStatusPanel.Actions {
         BackupStatusPanel.Actions(
-            backUpNow: { Task { await backup.backUpNow(store.accounts) } },
+            backUpNow: { Task { await backup.backUpNow() } },
             restoreLatest: restoreLatest,
             verifyRecoveryKey: { feedback = nil; mode = .verifyRecoveryKey },
             showRecoveryKey: showRecoveryKey,
@@ -102,7 +103,7 @@ struct BackupView: View {
     private func setUp(with credentials: R2Credentials) {
         attempt {
             guard await confirmOwnerIfBackupExists(reason: "set up your 2FA backup again") else { return }
-            let key = try await backup.setUp(with: try credentials.validated(), accounts: store.accounts)
+            let key = try await backup.setUp(with: try credentials.validated())
             mode = .recoveryKey(key)
         }
     }
@@ -115,21 +116,22 @@ struct BackupView: View {
                 credentials: try form.credentials.validated(),
                 key: try BackupKey(recoveryText: form.recoveryText)
             )
-            report(try store.add(try await backup.restoreLatest(from: target)))
+            try restore(try await backup.restoreLatest(from: target))
             mode = .overview
         }
     }
 
     private func verifyRecoveryKey(typed recoveryText: String) {
         attempt {
-            let accountCount = try await backup.verifyRecoveryKey(try BackupKey(recoveryText: recoveryText))
-            feedback = .success("✓ Your recovery key works: it opened the latest backup (\(accountCount) account(s)).")
+            let contents = try await backup.verifyRecoveryKey(try BackupKey(recoveryText: recoveryText))
+            let summary = "\(contents.accounts.count) account(s), \(contents.secretEntries.count) secret(s)"
+            feedback = .success("✓ Your recovery key works: it opened the latest backup (\(summary)).")
             mode = .overview
         }
     }
 
     private func restoreLatest() {
-        attempt { report(try store.add(try await backup.restoreLatest())) }
+        attempt { try restore(try await backup.restoreLatest()) }
     }
 
     /// The recovery key opens every backup, so seeing it asks for the owner again.
@@ -157,9 +159,16 @@ struct BackupView: View {
         await popoverController.keepOpen(whileAwaiting: { await appLock.confirmOwner(reason: reason) })
     }
 
-    private func report(_ outcome: ImportOutcome) {
+    private func restore(_ contents: BackupContents) throws {
+        let outcome = try store.restore(contents.accounts)
+        report(outcome, addedSecretCount: try secretStore.restore(contents.secretEntries))
+    }
+
+    private func report(_ outcome: ImportOutcome, addedSecretCount: Int) {
         let skipped = outcome.duplicateCount > 0 ? ", \(outcome.duplicateCount) already here" : ""
-        feedback = .success("Restored \(outcome.addedCount) account(s)\(skipped).")
+        let updated = outcome.updatedCount > 0 ? ", backup codes updated on \(outcome.updatedCount)" : ""
+        let secrets = addedSecretCount > 0 ? ", plus \(addedSecretCount) secret(s)" : ""
+        feedback = .success("Restored \(outcome.addedCount) account(s)\(skipped)\(updated)\(secrets).")
     }
 
     private func attempt(_ work: @escaping () async throws -> Void) {

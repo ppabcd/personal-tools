@@ -1,11 +1,17 @@
 import Foundation
 
+/// What gets backed up, and how to reach the bucket it goes to.
+struct BackupRoute {
+    let readContents: @MainActor () throws -> BackupContents
+    let makeStorage: (R2Credentials) -> BackupStorage
+}
+
 struct BackupTarget {
     let credentials: R2Credentials
     let key: BackupKey
 }
 
-/// Keeps an encrypted copy of the accounts in R2. Everything is sealed on this Mac first:
+/// Keeps an encrypted copy of the accounts and secrets in R2. Everything is sealed on this Mac first:
 /// R2 only ever stores ciphertext it cannot read.
 @MainActor
 final class BackupService: ObservableObject {
@@ -25,13 +31,13 @@ final class BackupService: ObservableObject {
     @Published private(set) var lastBackupAt: Date?
 
     private let secrets: BackupSecrets
-    private let makeStorage: (R2Credentials) -> BackupStorage
+    private let route: BackupRoute
     private let preferences: UserDefaults
     private var pendingBackup: Task<Void, Never>?
 
-    init(secrets: BackupSecrets, makeStorage: @escaping (R2Credentials) -> BackupStorage, preferences: UserDefaults = .standard) {
+    init(secrets: BackupSecrets, route: BackupRoute, preferences: UserDefaults = .standard) {
         self.secrets = secrets
-        self.makeStorage = makeStorage
+        self.route = route
         self.preferences = preferences
         lastBackupAt = preferences.object(forKey: Self.lastBackupPreference) as? Date
         status = initialStatus()
@@ -51,15 +57,15 @@ final class BackupService: ObservableObject {
 
     /// Uploads a first backup before saving anything, so a typo in the token never gets stored.
     /// An existing key is reused: the owner's recovery key stays valid across reconnects.
-    func setUp(with credentials: R2Credentials, accounts: [OTPAccount]) async throws -> BackupKey {
+    func setUp(with credentials: R2Credentials) async throws -> BackupKey {
         let target = BackupTarget(credentials: credentials, key: try secrets.loadKey() ?? BackupKey.generate())
-        try await upload(accounts, to: target)
+        try await uploadBackup(to: target)
         try remember(target)
         return target.key
     }
 
     /// Debounced so a burst of edits becomes one upload.
-    func scheduleBackup(of accounts: [OTPAccount]) {
+    func scheduleBackup() {
         guard isConfigured else { return }
         pendingBackup?.cancel()
         pendingBackup = Task { [weak self] in
@@ -68,36 +74,36 @@ final class BackupService: ObservableObject {
             } catch {
                 return // cancelled by a newer edit, which schedules its own backup
             }
-            await self?.backUpNow(accounts)
+            await self?.backUpNow()
         }
     }
 
-    func backUpNow(_ accounts: [OTPAccount]) async {
+    func backUpNow() async {
         do {
             status = .backingUp
-            try await upload(accounts, to: try configuredTarget())
+            try await uploadBackup(to: try configuredTarget())
             status = .idle
         } catch {
             status = .failed(error.localizedDescription)
         }
     }
 
-    func restoreLatest() async throws -> [OTPAccount] {
+    func restoreLatest() async throws -> BackupContents {
         try await downloadLatest(from: try configuredTarget())
     }
 
     /// Restoring onto a new Mac also connects it, so later changes keep backing up with the same key.
-    func restoreLatest(from target: BackupTarget) async throws -> [OTPAccount] {
-        let accounts = try await downloadLatest(from: target)
+    func restoreLatest(from target: BackupTarget) async throws -> BackupContents {
+        let contents = try await downloadLatest(from: target)
         try remember(target)
-        return accounts
+        return contents
     }
 
     /// Opens the newest backup with a key typed back from the owner's notes, the way a new Mac would,
-    /// without touching the accounts here. Returns how many accounts it holds.
-    func verifyRecoveryKey(_ key: BackupKey) async throws -> Int {
+    /// without touching anything here. Returns what it holds.
+    func verifyRecoveryKey(_ key: BackupKey) async throws -> BackupContents {
         let credentials = try configuredTarget().credentials
-        return try await downloadLatest(from: BackupTarget(credentials: credentials, key: key)).count
+        return try await downloadLatest(from: BackupTarget(credentials: credentials, key: key))
     }
 
     func recoveryKey() throws -> BackupKey {
@@ -112,10 +118,10 @@ final class BackupService: ObservableObject {
         status = .notConfigured
     }
 
-    private func upload(_ accounts: [OTPAccount], to target: BackupTarget) async throws {
+    private func uploadBackup(to target: BackupTarget) async throws {
         let now = Date()
-        let blob = try BackupCipher.seal(accounts, with: target.key, at: now)
-        let storage = makeStorage(target.credentials)
+        let blob = try BackupCipher.seal(try route.readContents(), with: target.key, at: now)
+        let storage = route.makeStorage(target.credentials)
         let uploadedKey = Self.objectKey(for: now)
         try await storage.upload(blob, as: uploadedKey)
         try await pruneOldBackups(in: storage, keeping: uploadedKey)
@@ -124,13 +130,13 @@ final class BackupService: ObservableObject {
 
     /// Only names this app writes count, and a backup must have been sealed at the time its name says:
     /// someone who can write to the bucket but lacks the key can't pass an old backup off as the newest.
-    private func downloadLatest(from target: BackupTarget) async throws -> [OTPAccount] {
-        let storage = makeStorage(target.credentials)
+    private func downloadLatest(from target: BackupTarget) async throws -> BackupContents {
+        let storage = route.makeStorage(target.credentials)
         let keys = try await storage.objectKeys(withPrefix: Self.objectPrefix).filter(Self.isBackupName)
         guard let latestKey = keys.max() else { throw BackupError.noBackupFound }
         let backup = try BackupCipher.open(try await storage.download(latestKey), with: target.key)
         guard Self.objectKey(for: backup.createdAt) == latestKey else { throw BackupError.wrongKeyOrDamaged }
-        return backup.accounts
+        return backup.contents
     }
 
     /// The backup just uploaded always survives, whatever other names the bucket holds.

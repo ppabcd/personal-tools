@@ -21,12 +21,10 @@ final class CloudflareSetupSession: ObservableObject {
     private let keptToken = KeptCloudflareToken()
     private let feed: EmailCodeFeed
     private let backup: BackupService
-    private let store: AccountStore
 
-    init(feed: EmailCodeFeed, backup: BackupService, store: AccountStore) {
+    init(feed: EmailCodeFeed, backup: BackupService) {
         self.feed = feed
         self.backup = backup
-        self.store = store
     }
 
     var isRunning: Bool { !plannedSteps.isEmpty && failure == nil }
@@ -135,16 +133,6 @@ final class CloudflareSetupSession: ObservableObject {
         let provisioner = R2BackupProvisioner(apiToken: setup.apiToken)
         let credentials = try await provisioner.provision(bucket: bucket) { self.currentStep = $0 }
         currentStep = .firstBackup
-        recoveryKey = try await backUpCurrentAccounts(to: credentials)
-    }
-
-    /// The 2FA list may not be open (e.g. from the Email tab), so it's loaded just for this
-    /// first upload and forgotten again if it wasn't loaded before.
-    private func backUpCurrentAccounts(to credentials: R2Credentials) async throws -> BackupKey {
-        let wasLoaded = store.loadState == .loaded
-        if !wasLoaded { store.reload() }
-        defer { if !wasLoaded { store.forget() } }
-        guard store.loadState == .loaded else { throw WritesBlockedError() }
-        return try await backup.setUp(with: credentials, accounts: store.accounts)
+        recoveryKey = try await backup.setUp(with: credentials)
     }
 }
