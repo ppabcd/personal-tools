@@ -9,10 +9,17 @@ enum BackupCipher {
     struct Payload: Codable {
         let createdAt: Date
         let accounts: [OTPAccount]
+        /// Missing from backups made before the Secrets tab existed.
+        let secretEntries: [SecretEntry]?
+
+        var contents: BackupContents {
+            BackupContents(accounts: accounts, secretEntries: secretEntries ?? [])
+        }
     }
 
-    static func seal(_ accounts: [OTPAccount], with key: BackupKey, at date: Date) throws -> Data {
-        let plaintext = try JSONEncoder().encode(Payload(createdAt: date, accounts: accounts))
+    static func seal(_ contents: BackupContents, with key: BackupKey, at date: Date) throws -> Data {
+        let payload = Payload(createdAt: date, accounts: contents.accounts, secretEntries: contents.secretEntries)
+        let plaintext = try JSONEncoder().encode(payload)
         let sealedBox = try AES.GCM.seal(plaintext, using: key.symmetricKey, authenticating: header)
         guard let combined = sealedBox.combined else { throw BackupError.encryptionFailed }
         return header + combined

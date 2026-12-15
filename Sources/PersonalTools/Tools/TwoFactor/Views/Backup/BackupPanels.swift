@@ -42,7 +42,7 @@ struct BackupStatusPanel: View {
             Button("Back Up Now", action: actions.backUpNow)
                 .disabled(status == .backingUp)
             Button("Restore Latest Backup", action: actions.restoreLatest)
-                .help("Adds accounts from the newest backup. Accounts already here are kept.")
+                .help("Adds accounts and secrets from the newest backup. Those already here are kept.")
             Button("Test Recovery Key…", action: actions.verifyRecoveryKey)
                 .help("Type the key from your notes to prove it opens the latest backup. Nothing here changes.")
             Button("Show Recovery Key…", action: actions.showRecoveryKey)
@@ -84,7 +84,7 @@ struct BackupIntroPanel: View {
             Image(systemName: "lock.icloud")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Text("Back up your 2FA accounts to your own Cloudflare R2 bucket.")
+            Text("Back up your 2FA accounts and secrets to your own Cloudflare R2 bucket.")
                 .fontWeight(.semibold)
             BackupPrivacyNote()
             Button(action: onSetUp) {
@@ -95,7 +95,7 @@ struct BackupIntroPanel: View {
             .help("One Cloudflare API token: the app makes the bucket and a key limited to it.")
             Button("Enter R2 Keys Manually…", action: onSetUpManually)
             Button("Restore from a Backup…", action: onRestore)
-                .help("On a new Mac: bring your accounts back with the recovery key.")
+                .help("On a new Mac: bring your accounts and secrets back with the recovery key.")
             Spacer()
         }
     }

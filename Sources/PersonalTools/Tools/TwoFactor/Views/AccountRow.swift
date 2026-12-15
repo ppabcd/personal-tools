@@ -12,6 +12,9 @@ struct AccountRow: View {
         HStack(spacing: 10) {
             labels
             Spacer()
+            if !account.backupCodes.isEmpty {
+                BackupCodesBadge(unusedCount: account.backupCodes.unusedCount)
+            }
             if let quickCopyNumber {
                 Text("⌘\(quickCopyNumber)")
                     .font(.caption2.monospacedDigit())

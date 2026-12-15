@@ -20,10 +20,10 @@ struct KeychainAccountVault: AccountVault {
     }
 }
 
-/// Saves through to the wrapped vault first, then hands the new list on (to the R2 backup).
+/// Saves through to the wrapped vault first, then reports the change (to the R2 backup).
 struct BackingUpAccountVault: AccountVault {
     let wrapped: AccountVault
-    let onSaved: @MainActor ([OTPAccount]) -> Void
+    let onSaved: @MainActor () -> Void
 
     func loadAccounts() throws -> [OTPAccount] {
         try wrapped.loadAccounts()
@@ -31,6 +31,6 @@ struct BackingUpAccountVault: AccountVault {
 
     func saveAccounts(_ accounts: [OTPAccount]) throws {
         try wrapped.saveAccounts(accounts)
-        onSaved(accounts)
+        onSaved()
     }
 }

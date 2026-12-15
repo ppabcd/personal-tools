@@ -8,25 +8,35 @@ final class BackupCipherTests: XCTestCase {
 
     func testSealedBackupOpensWithTheSameKey() throws {
         let key = BackupKey.generate()
-        let blob = try BackupCipher.seal(accounts, with: key, at: Date())
+        let blob = try BackupCipher.seal(BackupContents(accounts: accounts), with: key, at: Date())
         XCTAssertEqual(try BackupCipher.open(blob, with: key).accounts, accounts)
     }
 
     func testCiphertextDoesNotContainTheAccountNames() throws {
-        let blob = try BackupCipher.seal(accounts, with: BackupKey.generate(), at: Date())
+        let blob = try BackupCipher.seal(BackupContents(accounts: accounts), with: BackupKey.generate(), at: Date())
         XCTAssertNil(blob.range(of: Data("GitHub".utf8)))
     }
 
     func testWrongKeyIsRejected() throws {
-        let blob = try BackupCipher.seal(accounts, with: BackupKey.generate(), at: Date())
+        let blob = try BackupCipher.seal(BackupContents(accounts: accounts), with: BackupKey.generate(), at: Date())
         XCTAssertThrowsError(try BackupCipher.open(blob, with: BackupKey.generate())) { error in
             XCTAssertEqual(error as? BackupError, .wrongKeyOrDamaged)
         }
     }
 
+    func testBackupsMadeBeforeSecretsExistedStillOpen() throws {
+        struct OlderPayload: Encodable {
+            let createdAt: Date
+            let accounts: [OTPAccount]
+        }
+        let encoded = try JSONEncoder().encode(OlderPayload(createdAt: Date(), accounts: accounts))
+        let payload = try JSONDecoder().decode(BackupCipher.Payload.self, from: encoded)
+        XCTAssertEqual(payload.contents, BackupContents(accounts: accounts))
+    }
+
     func testTamperedBackupIsRejected() throws {
         let key = BackupKey.generate()
-        var blob = try BackupCipher.seal(accounts, with: key, at: Date())
+        var blob = try BackupCipher.seal(BackupContents(accounts: accounts), with: key, at: Date())
         blob[blob.count - 20] ^= 0x01
         XCTAssertThrowsError(try BackupCipher.open(blob, with: key)) { error in
             XCTAssertEqual(error as? BackupError, .wrongKeyOrDamaged)

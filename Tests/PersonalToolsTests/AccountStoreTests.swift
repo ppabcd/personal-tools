@@ -38,6 +38,43 @@ final class AccountStoreTests: XCTestCase {
         store.forget()
         XCTAssertTrue(store.accounts.isEmpty)
     }
+
+    func testRestoreGivesExistingAccountsTheirBackupCodes() throws {
+        let store = AccountStore(vault: InMemoryVault())
+        store.reload()
+        var local = OTPAccount(label: AccountLabel(issuer: "Renamed", name: ""), secret: secret)
+        local.backupCodes = [BackupCode(text: "aaa", isUsed: true), BackupCode(text: "bbb")]
+        _ = try store.add([local])
+        var backedUp = OTPAccount(label: AccountLabel(issuer: "Old", name: ""), secret: secret)
+        backedUp.backupCodes = [BackupCode(text: "aaa"), BackupCode(text: "bbb", isUsed: true), BackupCode(text: "ccc")]
+
+        let outcome = try store.restore([backedUp])
+
+        XCTAssertEqual(outcome, ImportOutcome(addedCount: 0, duplicateCount: 1, updatedCount: 1))
+        XCTAssertEqual(store.accounts.map(\.issuer), ["Renamed"])
+        XCTAssertEqual(store.accounts[0].backupCodes, [
+            BackupCode(text: "aaa", isUsed: true), BackupCode(text: "bbb", isUsed: true), BackupCode(text: "ccc"),
+        ])
+    }
+
+    func testRestoreOntoAnEmptyMacKeepsBackupCodes() throws {
+        let store = AccountStore(vault: InMemoryVault())
+        store.reload()
+        var backedUp = OTPAccount(label: .empty, secret: secret)
+        backedUp.backupCodes = [BackupCode(text: "aaa", isUsed: true)]
+        let key = BackupKey.generate()
+        let blob = try BackupCipher.seal(BackupContents(accounts: [backedUp]), with: key, at: Date())
+        _ = try store.restore(try BackupCipher.open(blob, with: key).accounts)
+        XCTAssertEqual(store.accounts, [backedUp])
+    }
+
+    func testAccountsSavedBeforeBackupCodesStillLoad() throws {
+        let encoded = try JSONEncoder().encode(OTPAccount(label: .empty, secret: secret))
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        fields["backupCodes"] = nil
+        let older = try JSONSerialization.data(withJSONObject: fields)
+        XCTAssertEqual(try JSONDecoder().decode(OTPAccount.self, from: older).backupCodes, [])
+    }
 }
 
 private final class InMemoryVault: AccountVault {
